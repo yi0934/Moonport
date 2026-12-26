@@ -1,5 +1,5 @@
 * text=auto eol=lf
-*.cmd text eol=crlf
+*.cmd text=auto eol=crlf
 *.glb binary
 *.png binary
 *.ttf binary
