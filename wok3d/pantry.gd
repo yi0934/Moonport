@@ -1,6 +1,10 @@
 extends RefCounted
 const ITEMS=["盐","酱油","葱花","青菜","虾仁","牛肉","豆芽","腊肠","米饭","面条","油","鸡蛋","玉米","豌豆"]
 const ORDER=[10,11,0,1,2,3,4,5,6,7,8,9]
+# Slots are stable even when players rearrange the counter.
+const HOTKEYS={KEY_Z:10,KEY_X:11,KEY_C:2,KEY_F:8,KEY_G:9,KEY_Q:0,KEY_E:1}
+const METERED=[0,1,10]
+const KEY_LABELS={0:"Q",1:"E",2:"C",8:"F",9:"G",10:"Z",11:"X"}
 var g
 var index=10
 var pick=-1
@@ -16,6 +20,21 @@ func reset():
 	guard=-1
 func ready():
 	return g.service.screen=="" and g.phase!="plate"
+func shortcut(key,pressed):
+	if not HOTKEYS.has(key):return false
+	var k=HOTKEYS[key]
+	if g.mouse_cook.dragging>=0:return true
+	if not pressed:
+		if k in METERED:g.seasoning.finish(k)
+		return true
+	if g.seasoning.holding>=0:return true
+	if g.pending(vessel(k)):
+		message("主食已选，退格键可撤回" if k in [8,9] else ITEMS[k]+"已下料")
+	elif k in METERED:g.seasoning.start(k)
+	else:
+		pick=k
+		drop()
+	return true
 func vessel(k):
 	if k>=12:return k+1
 	if k<3:return g.SALT+k
@@ -115,7 +134,7 @@ func undo():
 	else:
 		message("还没有下料")
 		return
-	for k in [5,6]:
+	for k in [g.OIL,g.SALT,g.SOY]:
 		if not g.pending(k):g.seasoning.doses.erase(k)
 	if history.is_empty() and g.jobs.is_empty():
 		g.phase="prep"

@@ -8,8 +8,8 @@ func run():
 	g.set_process(false)
 	for hand in g.hands:
 		var sk=hand[0]
-		assert(sk.get_bone_count()==17)
-		var i=sk.find_bone("Index3")
+		assert(sk.get_bone_count()==26)
+		var i=hand[1].bones[7]
 		g.grip_test=1.
 		for frame in 16:g.animate_hands()
 		var open=sk.get_bone_pose_rotation(i)

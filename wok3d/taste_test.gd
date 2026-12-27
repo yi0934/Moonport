@@ -4,6 +4,39 @@ func button(k,pressed=true):
 	e.keycode=k
 	e.pressed=pressed
 	g._input(e)
+func hotkeys():
+	var f=g.seasoning
+	for n in [6,21,30,39,60]:
+		button(KEY_Z)
+		step(n)
+		assert(g.jobs.is_empty() and not g.pending(g.OIL))
+		button(KEY_Z,false)
+		assert(g.jobs==[g.OIL])
+		assert(f.oil_level()==(-1 if n<21 else (1 if n>39 else 0)))
+		step(100)
+		assert(g.OIL in g.entered and absf(f.oil_dose()-n/60.)<.001)
+		button(KEY_BACKSPACE)
+		assert(g.phase=="prep" and not f.doses.has(g.OIL))
+	button(KEY_Z)
+	step(12)
+	button(KEY_BACKSPACE)
+	button(KEY_Z,false)
+	assert(g.jobs.is_empty() and f.holding<0)
+	mouse(g.counter.center(10),true)
+	move(center(),-450.)
+	step(30)
+	mouse(center(),false)
+	assert(g.jobs==[g.OIL] and absf(f.oil_dose()-.5)<.001)
+	for k in [KEY_X,KEY_X,KEY_X,KEY_C,KEY_F,KEY_G]:button(k)
+	assert(g.jobs==[g.OIL,g.EGG1,g.EGG2,g.ONION,g.MAIN])
+	assert(not g.noodles and not g.zoom_egg)
+	button(KEY_BACKSPACE)
+	button(KEY_G)
+	assert(g.jobs.back()==g.MAIN and g.noodles)
+	while not g.jobs.is_empty():button(KEY_BACKSPACE)
+	for k in [KEY_1,KEY_2,KEY_3,KEY_4,KEY_5]:button(k)
+	assert(g.jobs.is_empty() and f.doses.is_empty())
+	print("PASS hotkeys, manual sides, both staples, two eggs, oil bands, mouse and undo")
 func run():
 	g=load("res://main.tscn").instantiate()
 	root.add_child(g)
@@ -13,9 +46,20 @@ func run():
 	s.persist=false
 	s.book.clear()
 	button(KEY_B)
-	mouse(Vector2(260,238),true)
-	mouse(Vector2(744,347),false)
-	button(KEY_ENTER)
+	assert(s.screen=="home")
+	button(KEY_3)
+	step(2)
+	var oil=g.counter.center(10)
+	var eggs=g.counter.center(11)
+	mouse(oil,true)
+	step(30)
+	assert(g.counter.moving)
+	move(eggs,0.)
+	mouse(eggs,false)
+	assert(not g.counter.moving and g.jobs.is_empty())
+	assert(g.counter.center(10).distance_to(eggs)<13.)
+	hotkeys()
+	s.menu()
 	var disk=s.book.encode_to_text()
 	s.book.clear()
 	assert(s.book.parse(disk)==OK)
@@ -36,7 +80,7 @@ func run():
 	button(KEY_Q,false)
 	step(100)
 	assert(absf(f.doses[5]-.53333)<.001 and f.problem(3,5)=="盐下早了")
-	button(KEY_Z)
+	button(KEY_BACKSPACE)
 	assert(not f.doses.has(5))
 	mouse(tile(3),true)
 	move(center(),-450.)
@@ -44,7 +88,7 @@ func run():
 	mouse(center(),false)
 	step(105)
 	assert(absf(f.doses[6]-.4167)<.001)
-	button(KEY_Z)
+	button(KEY_BACKSPACE)
 	print("PASS holding Q, mouse soy, early and undo")
 	g.phase="cook"
 	g.add_contact(8)
@@ -80,6 +124,13 @@ func run():
 	var b=line.bill(3)
 	assert(b.pct==100)
 	print("BASE ",b.pct," ",b.pay)
+	g.entered[g.OIL]=g.clock
+	for sample in [[.2,"发干"],[.92,"腻"]]:
+		f.doses[g.OIL]=sample[0]
+		var oily=line.bill(3)
+		assert(oily.pct<b.pct and oily.pay<b.pay and line.taste(3,oily).text.contains(sample[1]))
+	f.doses.erase(g.OIL)
+	g.entered.erase(g.OIL)
 	for t in [[5,.13,32.,"盐太少"],[5,.91,32.,"太咸"],[6,.06,64.,"颜色太浅"],[6,1.1,64.,"太咸"],[5,.54,2.,"下早"],[6,.44,94.,"下晚"]]:
 		f.doses[t[0]]=t[1]
 		f.contact[t[0]]=t[2]

@@ -1,0 +1,175 @@
+extends "res://onboarding_test.gd"
+# Isolated shift tests. No writes to either save slot.
+const Kitchen=preload("res://chen_kitchen.gd")
+func shift(d):
+	s.menu()
+	s.book.clear()
+	s.waves.clear()
+	s.book.set_value("shop","day",d)
+	s.mentor.enabled=true
+	s.board(true)
+	press(KEY_ENTER)
+	return s.mentor
+func run():
+	g=load("res://main.tscn").instantiate()
+	root.add_child(g)
+	g.set_process(false)
+	g.set_process_input(false)
+	s=g.service
+	s.persist=false
+	l=s.line
+	c=l.career
+	l.random.seed=2186
+	test_kitchen()
+	test_home()
+	test_shift()
+	test_retry()
+	print("Chen checks ",checks,", failures ",failed)
+	g.queue_free()
+	await process_frame
+	quit(1 if failed else 0)
+func test_kitchen():
+	var signature=[]
+	for fps in [30,60,144]:
+		var k=Kitchen.new()
+		k.display("opening")
+		for frame in 22*fps:
+			k.tick(1./fps)
+			if frame==fps*9:
+				check(k.pans.all(func(b):return not b.job.is_empty()),"four live pans")
+		check(k.visited==15 and k.finished.size()==4,"use all four hobs")
+		check(k.total_gold==3 and k.catches==3,"three independent perfect landings")
+		check(k.finished.all(func(d):return d.score>=85 and d.p>=92. and d.p<=100.),"quality")
+		var scores=k.finished.map(func(d):return d.score)
+		if signature.is_empty():signature=scores
+		check(scores==signature,"frame independence")
+	var fine=Kitchen.new()
+	fine.start(3,{"trial":0,"noodle":false,"sides":[0],"egg":false,"style":0})
+	fine.tick(31.)
+	var b=fine.finished[0]
+	check(fine.catches==0 and b.hits>=3 and b.soy>=55. and b.soy<=68. and b.p>=94. and b.p<=98.,"spatula demonstration")
+func test_home():
+	s.menu()
+	var old=ConfigFile.new()
+	old.set_value("shop","day",6)
+	old.set_value("shop","cash_cents",3800)
+	old.set_value("v2","xp",85)
+	old.set_value("v2","gear",[4])
+	old.set_value("v2","night",{"day":5,"served":3,"offers":[],"picked":-1})
+	old.set_value("study","food",[1,2])
+	press(KEY_2)
+	s.home.slots[0].record=old
+	press(KEY_1)
+	check(l.closed and l.day==5 and l.xp==85 and l.cash()==3800,"02 restores closing and earnings")
+	press(KEY_ESCAPE)
+	s.home.slots[0].record=old
+	s.home.click(s,s.home.rect("home",0).get_center())
+	check(l.day==0 and not l.closed and s.screen=="stock" and s.mentor.day==0,"01 day zero")
+	check(l.cash()==0 and l.xp==0 and l.gear.is_empty() and c.known==[0,3] and l.served==0,"01 clean progression")
+	check(old.get_value("shop","day")==6 and old.has_section_key("v2","night"),"old record intact")
+	press(KEY_ENTER)
+	check(s.mentor.movie=="opening" and l.day==1 and l.seats==3,"first shift starts once")
+func test_shift():
+	s.menu()
+	press(KEY_4)
+	check(s.mentor.alternate and s.screen=="stock","separate slot")
+	s.menu()
+	check(not s.mentor.alternate,"restore normal slot")
+	var m=shift(1)
+	check(m.movie=="opening" and m.day==1,"start opening")
+	var money=l.cash()
+	var t=l.remaining
+	press(KEY_TAB)
+	step(90)
+	check(m.slow and m.elapsed<1. and l.remaining==t,"slow playback pauses shop")
+	press(KEY_SPACE)
+	press(KEY_SPACE)
+	step(180)
+	var me=l.guest_at(0)
+	var before=me.left
+	var token=me.token
+	press(KEY_T)
+	step(90)
+	check(m.lesson!=null and m.lesson.ticket.token==token and m.lesson.ticket.egg,"teach selected guest")
+	press(KEY_SPACE)
+	check(not m.watching() and absf(before-me.left)<.4 and l.cash()==money,"no waiting or income during lesson")
+	step(360)
+	check(not m.taken(me) and m.taken(l.guest_at(1)),"teacher respects selection")
+	var xp=l.xp
+	press(KEY_H)
+	check(m.movie=="help","handover asks first")
+	press(KEY_ESCAPE)
+	check(not m.taken(me),"cancel handover")
+	press(KEY_H)
+	press(KEY_1)
+	check(m.taken(me),"confirm handover")
+	step(2100)
+	check(not m.lookup(token) and m.orders>=2 and l.cash()==money+m.net and l.xp==xp and not l.served,"teacher paid exactly once without XP")
+	m=shift(2)
+	press(KEY_SPACE)
+	step(900)
+	check(l.guest_at(1).id==8 and l.guest_at(2).id==11,"pair cast")
+	check(l.requests[8].style==1 and l.requests[11].style==0 and l.order_for(8)[3]==l.order_for(11)[3],"same dish, two styles")
+	l.served=1
+	step(2)
+	check(m.movie=="pair","pair only when ready")
+	press(KEY_1)
+	check(g.seasoning.customer()==8 and m.taken(l.guest_at(2)),"share one pair")
+	m=shift(3)
+	press(KEY_SPACE)
+	step(900)
+	l.served=1
+	step(1)
+	check(m.movie=="judge" and l.requests[17].trial==0,"principal")
+	press(KEY_2)
+	step(90)
+	check(m.lesson!=null and m.lesson.ticket.trial==0,"principal input lesson")
+	press(KEY_SPACE)
+	check(m.movie=="judge" and not m.taken(l.guest_at(2)),"retain invitation after demo")
+	xp=l.xp
+	press(KEY_3)
+	check(m.vip_state=="teacher" and m.taken(l.guest_at(2)),"can decline")
+	m.fast_close()
+	check(l.closed and m.movie=="table" and l.xp==xp and m.orders>=2,"no free medal")
+	press(KEY_SPACE)
+	check(m.movie=="signal","orbital order")
+	press(KEY_SPACE)
+	check(not m.running and s.book.get_value("shop","day",0)==4,"day four")
+	m=shift(4)
+	press(KEY_2)
+	check(not m.running and not m.watching(),"solo option")
+	m=shift(5)
+	check(not m.running and not m.watching(),"return to normal shifts")
+func test_retry():
+	var m=shift(1)
+	press(KEY_SPACE)
+	press(KEY_SPACE)
+	step(180)
+	var customer=l.guest_at(0)
+	var old_wallet=l.cash()
+	var before=l.xp
+	var missed={"dish":{"raw":true},"kind":0}
+	check(m.offer_retry(customer,missed),"first plate can be retried")
+	press(KEY_2)
+	check(m.ticket==customer.token and not m.taken(customer) and g.phase=="prep","re-make stays with player")
+	check(not m.offer_retry(customer,missed),"retry at most once")
+	check(l.xp==before and l.cash()==old_wallet and not l.paid,"no score for discarded dish")
+	m=shift(3)
+	press(KEY_SPACE)
+	step(900)
+	customer=l.guest_at(2)
+	check(m.offer_retry(customer,{"kind":1,"won":false,"why":"太早出锅"}),"challenge recovery")
+	press(KEY_ESCAPE)
+	check(not m.watching() and not m.taken(customer),"escape keeps plate")
+	check(m.offer_retry(customer,{"kind":1,"won":false,"why":"太早出锅"}),"can re-open")
+	press(KEY_3)
+	check(m.taken(customer) and m.vip_state=="teacher" and not l.served,"replace once")
+	m=shift(2)
+	press(KEY_SPACE)
+	step(930)
+	l.served=1
+	step(2)
+	press(KEY_2)
+	check(g.seasoning.customer()==11 and m.taken(l.guest_at(1)),"teacher takes the lighter dish")
+	m.fast_close()
+	check(m.plates.has(1) and m.plates[1].soy<.4,"light seasoning applied")

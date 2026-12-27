@@ -5,16 +5,11 @@ func shade(path):
 	var m=ShaderMaterial.new()
 	m.shader=load("res://"+path+".gdshader")
 	return m
-func flesh(n,is_hand):
+func flesh(n):
 	var m=shade("skin")
-	m.set_shader_parameter("hand",is_hand)
+	m.set_shader_parameter("hand",false)
 	for part in n.find_children("*","MeshInstance3D",true,false):
 		part.set_surface_override_material(0,m)
-		if is_hand:
-			var nail=StandardMaterial3D.new()
-			nail.albedo_color=Color("ffbba5")
-			nail.roughness=.52
-			part.set_surface_override_material(1,nail)
 func block(g,parent,p,sz,tint):
 	var m=BoxMesh.new()
 	m.size=sz
@@ -22,8 +17,7 @@ func block(g,parent,p,sz,tint):
 func _init(g,dish):
 	if DisplayServer.get_name()=="headless":return
 	for i in 2:
-		flesh(g.hands[i][2],true)
-		flesh(g.arms[i].fore,false)
+		flesh(g.arms[i].fore)
 	dish.set_surface_override_material(0,shade("porcelain"))
 	var mesh=PlaneMesh.new()
 	mesh.size=Vector2(180,180)

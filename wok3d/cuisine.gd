@@ -183,6 +183,9 @@ func evaluate():
 	if why=="" and g.aroma<40:why="旺火快炒更有锅气"
 	if why=="":why="火候正好，明天还来！"
 	var quality=clampi(roundi(points),0,100)
+	if g.seasoning.oil_issue()!="":
+		quality=maxi(0,quality-5)
+		why=g.seasoning.oil_issue()+"，绿区松开倒油键"
 	var raw=raw_item()
 	if salt<2:
 		quality=mini(quality,76)
@@ -215,6 +218,7 @@ func restore(data):
 
 func advice(result):
 	if result.raw:return "先把主食和配菜炒熟"
+	if g.seasoning.oil_issue()!="":return g.seasoning.oil_issue()+"，绿区松开 Z"
 	if result.score>=97:return "保持火候，挑战另一种口味"
 	if g.char_level>2.:return "焦化偏高，早点翻底"
 	if absf(g.progress-96.)>1.:return "熟度尽量贴近 96%"

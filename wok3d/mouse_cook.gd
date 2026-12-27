@@ -3,6 +3,7 @@ var g
 var cursor=Vector2(-100,-100)
 var origin=Vector2.ZERO
 var dragging=-1
+var layout_only=false
 var charging=false
 var travel=0.
 var velocity=0.
@@ -54,6 +55,7 @@ func release_spoon():
 func _init(game):
 	g=game
 func reset():
+	g.counter.finish(false)
 	g.seasoning.cancel()
 	charging=false
 	g.wind=0.
@@ -102,7 +104,7 @@ func space(pressed):
 func input(e):
 	if e is InputEventMouseMotion:
 		cursor=e.position
-		if dragging in [0,1]:
+		if dragging in g.pantry.METERED and not layout_only:
 			if inside(cursor):g.seasoning.start(dragging)
 			else:g.seasoning.cancel()
 		if g.phase=="plate" and g.service.mode=="order" and cursor.y<195 and cursor.x>=177 and cursor.x<1107:
@@ -176,28 +178,32 @@ func input(e):
 		if g.pantry.ready():g.adjust_fire(1 if e.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
 		return
 	if e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:
+		g.counter.disarm()
 		dragging=-1
 		g.seasoning.cancel()
 		return
 	if e.button_index!=MOUSE_BUTTON_LEFT:return
 	if not e.pressed:
+		g.counter.disarm()
 		var k=dragging
 		dragging=-1
 		if k<0 or not g.pantry.ready():return
+		if layout_only:
+			g.pantry.message("这份已下料，按退格键可撤回")
+			return
 		if origin.distance_to(cursor)>10 and inside(cursor):
-			if k in [0,1]:
+			if k in g.pantry.METERED:
 				g.seasoning.start(k)
 				g.seasoning.finish(k)
 				return
 			g.pantry.pick=k
 			g.pantry.drop()
 		else:
-			if k in [0,1]:g.seasoning.cancel()
+			if k in g.pantry.METERED:g.seasoning.cancel()
 			g.pantry.message("已取消，拖进锅里松开才下料")
 		return
 	if g.service.screen!="":
-		for i in 3:
-			if Rect2(105+i*360,272,350,254).has_point(cursor):g.key_down(KEY_1+i)
+		g.service.home.click(g.service,cursor)
 		return
 	if cursor.x<190 and cursor.y<85:g.key_down(KEY_ESCAPE);return
 	if g.phase=="plate":
@@ -206,7 +212,7 @@ func input(e):
 		elif cursor.y>620 and cursor.x<240:g.key_down(KEY_R)
 		return
 	if cursor.y>=630:
-		if cursor.x<210:g.key_down(KEY_Z)
+		if cursor.x<210:g.key_down(KEY_BACKSPACE)
 		elif cursor.x>1050:g.key_down(KEY_ENTER)
 		return
 	if g.service.mode=="order" and cursor.y<195 and cursor.x>=177 and cursor.x<1107:
@@ -218,13 +224,15 @@ func input(e):
 	if g.seasoning.holding>=0:return
 	var k=source(cursor)
 	if k<0:return
-	if g.pending(g.pantry.vessel(k)):
-		g.pantry.message("这份已下料，按 Z 可撤回")
-		return
+	# Rice and noodles share the cooking slot, but still occupy separate
+	# places on the counter. A used vessel can be rearranged for the next dish.
+	layout_only=g.pending(g.pantry.vessel(k))
+	if layout_only and g.active in g.counter.ids(k):return
 	g.timeout=0.
 	g.service.msg=""
 	origin=cursor
 	dragging=k
+	g.counter.arm(k)
 	release_spoon()
 func tick(dt):
 	var dx=travel
@@ -272,8 +280,10 @@ func tick(dt):
 		sweep=0.
 		depth=0.
 func draw():
-	if dragging<0:return
+	if dragging<0 or g.counter.moving:return
 	var ui=g.get_node("HUD/Panel")
+	g.counter.draw_hold(ui)
+	if layout_only:return
 	var valid=inside(cursor)
 	var color=Color("6dfbc4" if valid else "ffd377")
 	var line=rim()
@@ -283,5 +293,6 @@ func draw():
 	g.box(pos.x,pos.y,126,49,"24182bf2",16)
 	g.pantry.icon(ui,dragging,pos+Vector2(23,24))
 	g.t(pos.x+40,pos.y+20,80,g.pantry.ITEMS[dragging],16)
-	g.t(pos.x+40,pos.y+39,80,"松开下锅" if valid else "拖入锅内",14,color)
+	var action="绿区松开" if dragging in g.pantry.METERED else "松开下锅"
+	g.t(pos.x+40,pos.y+39,80,action if valid else ("长按换位" if g.counter.candidate>=0 else "拖入锅内"),14,color)
 

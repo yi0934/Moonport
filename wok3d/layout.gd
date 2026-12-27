@@ -1,9 +1,13 @@
 extends RefCounted
 var g
-var editing=false
+const HOLD=.42
+var moving=false
+var candidate=-1
+var held_for=0.
+var destination=-1
+var initial=[]
 var draft=[]
-var pick=-1
-var pressed=-1
+var preview=[]
 var cursor=Vector2.ZERO
 const BASE=[11,2,0,1,8,9,10,7,3,4,5,6]
 func _init(game):g=game
@@ -21,8 +25,8 @@ func saved():
 	for k in order+all:
 		if k in all and k not in clean:clean.append(k)
 	return clean
-func places():
-	var order=saved()
+func places(order=[]):
+	if order.is_empty():order=saved()
 	var results=[]
 	results.resize(15)
 	results[13]=Vector3(7,-10,0)
@@ -39,64 +43,152 @@ func places():
 			results[2]=pos+Vector3.RIGHT*.31
 		else:results[[5,6,7,3,8,9,10,11,4,12,0,1,13,14][k]]=pos
 	return results
-func rect(i):
-	var row=int(i/4.) if i<12 else i-11
-	var w=194 if row>0 and draft.size()>=12+row else 244
-	return Rect2(157+w*(i%4 if i<12 else 4),191+109*row,w-14,95)
-func input(e):
-	var click=e is InputEventMouseButton and e.button_index==1
-	var key=e.keycode if e is InputEventKey and e.pressed and not e.echo else 0
-	if not editing:
-		if g.service.screen!="home" and not g.after_hours():return false
-		if key==KEY_B or (click and e.pressed and Rect2(468,625 if not g.after_hours() else 586,344,48).has_point(e.position)):
-			editing=true
-			draft=saved()
-			pressed=-1
-			pick=-1
-			return true
-		return false
-	if e is InputEventMouse:cursor=e.position
-	if key==KEY_ESCAPE or (click and e.pressed and Rect2(141,557,210,60).has_point(cursor)):editing=false
-	elif key==KEY_ENTER or (click and e.pressed and Rect2(875,557,253,60).has_point(cursor)):
-		g.service.book.set_value("counter","order",draft.duplicate())
-		g.service.save()
-		editing=false
-	elif click:
-		if e.pressed and Rect2(502,557,270,60).has_point(cursor):
-			draft=available()
-			pick=-1
-		var n=-1
-		for i in draft.size():
-			if rect(i).has_point(cursor):n=i
-		if e.pressed:
-			pressed=n
-			if pick<0:pick=n
-		elif pressed>=0:
-			if n>=0 and pick>=0 and n!=pick:
-				var a=draft[n]
-				draft[n]=draft[pick]
-				draft[pick]=a
-				pick=-1
-			elif n<0:pick=-1
-			pressed=-1
+# The usual drag is immediate. Holding still first gives the counter
+# exclusive input until release, so a layout gesture can never add food.
+func arm(k):
+	if g.mouse_cook.charging or g.launch_t>=0. or g.active in ids(k):return
+	candidate=k
+	held_for=0.
+
+func disarm():
+	candidate=-1
+	held_for=0.
+
+func pointed(p):
+	var pick=g.mouse_cook.source(p)
+	if pick>=0:return pick
+	# Empty spaces on a lightly stocked day are still valid destinations.
+	var best=1.
+	for k in initial:
+		var d=(p-center(k))/Vector2(54,46)
+		if d.length_squared()<best:
+			best=d.length_squared()
+			pick=k
+	return pick
+
+func ids(k):
+	return [g.EGG1,g.EGG2] if k==11 else [g.station_id(k)]
+
+func center(k):
+	var list=ids(k)
+	return g.cam.unproject_position((g.storage[list[0]].origin+g.storage[list.back()].origin)*.5)
+
+func target(p):
+	cursor=p
+	var over=pointed(p)
+	if over>=0 and g.active in ids(over):over=-1
+	if over==destination:return
+	destination=over
+	draft=initial.duplicate()
+	if over>=0 and over!=candidate:
+		draft[initial.find(over)]=candidate
+		draft[initial.find(candidate)]=over
+	preview=places(draft)
+	if g.noodles:
+		var temp=preview[g.MAIN]
+		preview[g.MAIN]=preview[g.OTHER]
+		preview[g.OTHER]=temp
+
+func tick(dt):
+	if candidate<0:return false
+	if not moving:
+		if g.mouse_cook.dragging!=candidate or g.active in ids(candidate) or g.close_cam>.035 or g.launch_t>=0. or g.mouse_cook.charging or not g.pantry.ready():
+			disarm()
+			return false
+		held_for+=dt
+		if held_for<HOLD:return false
+		moving=true
+		g.mouse_cook.hover=-1
+		initial=saved()
+		destination=-2
+		target(g.mouse_cook.cursor)
+	held_for+=dt
+	var follow=1.-exp(-dt*26.)
+	var selected=ids(candidate)
+	var aim=Vector2(clampf(cursor.x,25.,1255.),clampf(cursor.y-24.,55.,660.))
+	var depth=g.cam.to_local(g.storage[selected[0]].origin).z
+	var world=g.cam.project_position(aim,-depth*.82)
+	var mid=(g.storage[selected[0]].origin+g.storage[selected.back()].origin)*.5
+	for k in initial:
+		for id in ids(k):
+			if id==g.active:continue
+			var prop=g.vessels[id]
+			var to=preview[id]
+			if k==candidate:to=world+(g.storage[id].origin-mid)
+			prop.position=prop.position.lerp(to,follow)
+			prop.rotation.z=.042*sin(held_for*19.+float(k)*3.4) if k!=candidate else -.055
+	align_rice()
 	return true
-func button(y):
-	g.box(468,y,344,48,"175b54",17)
-	g.t(468,y+32,344,"B   ·   摆放备菜台",20,"fff1d6")
+
+func align_rice():
+	# The rice grains live outside the crockery hierarchy. Only follow a
+	# bowl on the shelf. Never touch a grain already in the wok.
+	if g.noodles and is_instance_valid(g.spare_rice):
+		g.spare_rice.transform=g.vessels[g.OTHER].transform.scaled_local(Vector3.ONE*.79)
+	elif g.rice and not g.MAIN in g.entered and g.active!=g.MAIN:
+		g.rice.draw.transform=(g.food.transform.affine_inverse()*g.vessels[g.MAIN].transform).scaled_local(Vector3.ONE*.79)
+
+func finish(commit):
+	if moving:
+		var changed=commit and destination>=0 and destination!=candidate
+		if changed:
+			g.service.book.set_value("counter","order",draft.duplicate())
+			g.service.save()
+			g.previous_slots=places()
+			for k in initial:
+				for id in ids(k):g.storage[id].origin=preview[id]
+		for k in initial:
+			for id in ids(k):
+				if id!=g.active:g.vessels[id].transform=g.storage[id]
+		align_rice()
+		moving=false
+		g.mouse_cook.dragging=-1
+		g.mouse_cook.hover=-1
+		g.mouse_cook.release_spoon()
+		if changed:g.pantry.message("备菜台已换位")
+	disarm()
+
+func input(e):
+	if not moving:
+		if candidate>=0 and e is InputEventMouseMotion and e.position.distance_to(g.mouse_cook.origin)>12.:
+			disarm()
+		return false
+	if e is InputEventMouseMotion:target(e.position)
+	elif e is InputEventMouseButton:
+		if e.button_index==MOUSE_BUTTON_LEFT and not e.pressed:
+			target(e.position)
+			finish(not e.canceled)
+		elif e.button_index==MOUSE_BUTTON_RIGHT and e.pressed:finish(false)
+	elif e is InputEventKey:
+		if not e.pressed:g.keys[e.keycode]=false
+		if e.pressed and e.keycode==KEY_ESCAPE:finish(false)
+	return true
+
+func draw_hold(ui):
+	if candidate<0 or held_for<.07:return
+	var at=g.mouse_cook.origin
+	ui.draw_arc(at,20.,0.,TAU,40,Color("241729ce"),6.,true)
+	ui.draw_arc(at,20.,-PI*.5,-PI*.5+TAU*minf(held_for/HOLD,1.),40,Color("ffe290"),4.,true)
+
 func draw():
-	g.box(0,0,1280,720,"140e1efa",0)
-	g.box(112,69,1056,580,"30202e",30)
-	g.t(130,125,1020,"摆放备菜台",32,"ffd286")
-	g.t(130,164,1020,"拖动交换位置，或依次点击两样食材    ·    上排靠顾客，下排靠自己",18)
 	var ui=g.get_node("HUD/Panel")
-	for i in draft.size():
-		var r=rect(i)
-		var p=r.position
-		g.box(p.x,p.y,r.size.x,95,"146456" if pick==i else ("745040" if r.has_point(cursor) else "513245"),20)
-		g.pantry.icon(ui,draft[i],p+Vector2(57,47))
-		g.t(p.x+73,p.y+55,98,g.pantry.ITEMS[draft[i]],24)
-	if pressed>=0:g.pantry.icon(ui,draft[pressed],cursor)
-	for item in [[141,210,"Esc   取消"],[502,270,"恢复默认"],[875,253,"Enter   保存"]]:
-		g.box(item[0],557,item[1],60,"b7492a" if item[0]==875 else "693b48",20)
-		g.t(item[0],596,item[1],item[2],20)
+	var ok=destination>=0 and destination!=candidate
+	for k in initial:
+		var at=center(k)
+		if g.active in ids(k):continue
+		if k==destination or k==candidate:
+			var col=Color("78ffcf" if k==destination and ok else "ffdf88")
+			ui.draw_arc(at,42.,0.,TAU,48,col,3.,true)
+		elif not g.service.line.career.usable(k):
+			ui.draw_arc(at,29.,0.,TAU,40,Color("fff3c570"),2.,true)
+			g.t(at.x-22,at.y+8,44,"＋",23)
+	g.box(0,613,1280,107,"251927",0)
+	var text="拖到想放的位置"
+	if ok:
+		text="松开把"+g.pantry.ITEMS[candidate]+"放在这里"
+		if g.service.line.career.usable(destination):
+			text="松开交换   "+g.pantry.ITEMS[candidate]+"  ↔  "+g.pantry.ITEMS[destination]
+	elif destination<0:text="松开取消换位"
+	g.t(15,659,1250,text,24,"ffda89")
+	g.t(15,693,1250,"已暂停   ·   拖出备菜台或按 Esc 取消",16,"94e8ce")
 

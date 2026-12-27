@@ -33,7 +33,7 @@ var closing=false
 var audio={}
 var rng=RandomNumberGenerator.new()
 var font=preload("res://lab.ttf")
-var cat=preload("res://cat.png")
+var mascot=preload("res://shop_cat.gd").new(self)
 var selected=[false,false,false,false,false,false,false]
 var noodles=false
 var phase="prep"
@@ -67,6 +67,8 @@ var speed=Vector3.ZERO
 var goal=Vector3.ZERO
 var stir=0.
 var lift=0.
+var clearance=0.
+var noodle_roll=0.
 var press=0.
 var spoon_v=Vector3.ZERO
 var tool=Vector3.ZERO
@@ -86,7 +88,8 @@ var wrist_load=0.
 var mouse_cook=preload("res://mouse_cook.gd").new(self)
 var touch={}
 var muted=false
-const SIDES=["greens","shrimp","beef","sprouts","sausage","egg","onion"]
+const Visuals=preload("res://dish_visuals.gd")
+const SIDES=Visuals.MESHES
 const NAMES=["青菜","虾仁","牛肉","豆芽","腊肠","玉米","豌豆"]
 const SECONDS=[5.,8.,12.,4.,10.,6.,1.]
 func model(id,parent):
@@ -115,19 +118,13 @@ func hand(left):
 		anchor.position=Vector3(-2.04,1.07,0)
 		anchor.basis=Basis(Vector3.UP,PI+.2)*Basis(Vector3.BACK,.22)
 		anchor.translate_object_local(Vector3(1.04,0,0))
-		anchor.rotate_object_local(Vector3.RIGHT,-.24)
+		anchor.rotate_object_local(Vector3.RIGHT,-.32)
 		pan_grip_rest=anchor.basis
 	else:
 		spoon.add_child(anchor)
 		anchor.position=Vector3(2.47,.29,0)
-	var n=model("left" if left else "right",anchor)
-	var sk=n.find_children("*","Skeleton3D",true,false)[0]
-	assert(sk.get_bone_count()==17)
-	var data=[]
-	for i in sk.get_bone_count():
-		data.append(sk.get_bone_pose_rotation(i))
-	hands.append([sk,data,anchor])
-	print("hand ",left," ",sk.get_bone_count()," ",sk.get_bone_name(3))
+	var rig=preload("res://kitchen_hand.gd").new(anchor,left,7.95)
+	hands.append([rig.sk,rig,anchor])
 func puff(steam):
 	var fx=CPUParticles3D.new()
 	add_child(fx)
@@ -160,6 +157,7 @@ func puff(steam):
 	fx.color_ramp=Gradient.new()
 	fx.color_ramp.colors=PackedColorArray([Color.WHITE,Color(1,1,1,0)])
 	return fx
+const WokBeat=preload("res://wok_beat.gd")
 var service
 var pantry=preload("res://pantry.gd").new(self)
 var sandbox=false
@@ -229,6 +227,7 @@ func _ready():
 	service.line.street=preload("res://street.gd").new(self)
 	$HUD/Panel.draw.connect(hud)
 	reset()
+	if not sandbox:service.mentor.warm_stage()
 func say(t):
 	timeout=1.1
 	note=t
@@ -272,6 +271,8 @@ func reset():
 	spoon_v=Vector3.ZERO
 	press=0.
 	lift=0.
+	clearance=0.
+	noodle_roll=0.
 	stir=0.
 	last_hit=-1.
 	timeout=0.
@@ -455,25 +456,20 @@ func build_food():
 					var inst=mesh_at(im,food)
 					inst.material_override=strand_mat
 					inst.custom_aabb=AABB(Vector3(-3,-1,-3),Vector3(6,6,6))
-				strands.append({"plated":plated_paths[i*3+j],"shade":Color("fff6db").lerp(Color("cc8d57"),.27+.25*sin(i*3+j)),"offsets":pts,"flow":pts.duplicate(),"twist":sin(phi)*.92,"pts":PackedVector3Array(),"mesh":im,"chunk":i,"hook":0.})
+				strands.append({"plated":plated_paths[i*3+j],"shade":Visuals.strand_color(i*3+j),"offsets":pts,"flow":pts.duplicate(),"twist":sin(phi)*.92,"pts":PackedVector3Array(),"mesh":im,"chunk":i,"hook":0.})
 	for id in 9:
 		if id>=7 and id+5 not in counter.available():continue
-		var src=kernel_mesh(id==7) if id>=7 else food_meshes[SIDES[id]]
+		var src=Visuals.mesh(self,id)
 		var folds=[]
 		if id==5:
-			for k in 52:folds.append(food_meshes["curd"+str(egg_rng.randi_range(0,4))])
+			for k in Visuals.COUNT[id]:folds.append(Visuals.mesh(self,id,egg_rng.randi_range(0,4)))
 			src=folds[0]
 		var mats=[]
 		for j in src.get_surface_count():
-			var m=src.surface_get_material(j).duplicate()
-			m.roughness=[.29,.29,.32,.36,.27,.36,.35,.27,.31][id]
-			m.metallic_specular=.32
-			if id==5:m.roughness=.33
-			if id==1:m.albedo_color=Color(["fff1dc","ffb492","fc7141","d34224"][j])
-			if id==5:m.albedo_color=Color(["ffbe18","ffdf63","e48117"][j])
+			var m=Visuals.surface(src,id,j)
 			colors.append([m,m.albedo_color,id])
 			mats.append(m)
-		for j in [14,6,16,25,16,52,54,26,26][id]:
+		for j in Visuals.COUNT[id]:
 			var index=(j*7+id*3)%19
 			if id==1:index=[1,5,7,11,14,17][j]
 			var c=chunks[index]
@@ -499,16 +495,10 @@ func build_food():
 				inst.position=Vector3(.12*cos(a),.196+.052*sin(3*a),.12*sin(a))
 				inst.rotation.x*=.55
 				inst.rotation.z*=.55
-				inst.scale*=.773+.086*cos(a)
+			inst.scale*=Visuals.scale_for(id,j,a,egg_rng)
 			if id==5:
-				var size=egg_rng.randf_range(.55,1.12)
-				inst.scale*=Vector3(size,egg_rng.randf_range(.62,1.25),size*egg_rng.randf_range(.53,1.39))
 				inst.rotate_y(egg_rng.randf_range(0.,TAU))
 				inst.position.y+=.016
-			if id==0:inst.scale*=.61+.1*sin(j)
-			if id==2:inst.scale*=.76+.15*sin(j*3.)
-			if id==4:inst.scale*=.86+.22*cos(j*7.)
-			if id==6:inst.scale*=egg_rng.randf_range(.56,1.04)
 			if rice:rice.add(garnish.size(),id)
 			garnish.append(inst)
 			portions.append([inst,inst.transform,(EGG1+j%2 if id==5 else (ONION if id==6 else (id+6 if id>=7 else SIDE_IDS[id])))])
@@ -553,7 +543,7 @@ func key_down(k):
 	if after_hours():
 		service.line.closed_key(k)
 		return
-	if phase=="plate" and service.mode=="order" and not service.line.paid and k==KEY_Z:
+	if phase=="plate" and service.mode=="order" and not service.line.paid and k==KEY_BACKSPACE:
 		phase="cook"
 		plate.visible=false
 		stove.position.y=0.
@@ -569,8 +559,12 @@ func key_down(k):
 	if service.screen=="":
 		if k in [KEY_R,KEY_ESCAPE] and pantry.protect(k):return
 		if pantry.ready():
-			if k==KEY_Z:
+			if k==KEY_BACKSPACE:
+				var cancelling=seasoning.holding>=0 or mouse_cook.dragging>=0
 				mouse_cook.reset()
+				if cancelling:
+					pantry.message("已取消下料")
+					return
 				pantry.undo()
 				return
 			if k==KEY_E:pantry.drop();return
@@ -582,7 +576,7 @@ func key_down(k):
 			if slot>=0:pantry.select(slot);return
 			if k==KEY_N:pantry.select(8 if pantry.pick==9 else 9);return
 	if service.handle(k):return
-	if k==KEY_C:zoom_egg=not zoom_egg
+	if k==KEY_F7:zoom_egg=not zoom_egg
 	if k==KEY_M:
 		muted=not muted
 		AudioServer.set_bus_mute(0,muted)
@@ -596,6 +590,12 @@ func _notification(what):
 		mouse_cook.reset()
 var frame_meter
 func _input(e):
+	if counter.input(e):
+		$HUD/Panel.queue_redraw()
+		return
+	if service.mentor.input(e):
+		$HUD/Panel.queue_redraw()
+		return
 	if e is InputEventKey and e.keycode==KEY_F3 and e.pressed and not e.echo:
 		if not frame_meter:
 			frame_meter=preload("res://frame_meter.gd").new()
@@ -606,12 +606,9 @@ func _input(e):
 		service.line.career.input(e)
 		if e is InputEventMouseButton or e is InputEventKey:$HUD/Panel.queue_redraw()
 		return
-	if counter.input(e):return
-	if pantry.ready() and not after_hours() and e is InputEventKey and not e.echo and e.keycode in [KEY_Q,KEY_E]:
-		var k=int(e.keycode==KEY_E)
-		if e.pressed and mouse_cook.dragging<0:seasoning.start(k)
-		elif not e.pressed and mouse_cook.dragging<0:seasoning.finish(k)
-		return
+	if pantry.ready() and not after_hours() and e is InputEventKey and not e.echo:
+		var code=e.physical_keycode if e.physical_keycode else e.keycode
+		if pantry.shortcut(code,e.pressed):return
 	if after_hours():
 		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 			service.line.closed_click(e.position)
@@ -624,8 +621,7 @@ func _input(e):
 	elif e is InputEventKey and not e.echo:
 		var k=e.physical_keycode if e.physical_keycode else e.keycode
 		if k==KEY_ESCAPE and mouse_cook.dragging>=0 and e.pressed:
-			mouse_cook.dragging=-1
-			seasoning.cancel()
+			mouse_cook.reset()
 			return
 		if k==KEY_SPACE and pantry.ready():
 			mouse_cook.space(e.pressed)
@@ -647,8 +643,8 @@ func toss():
 			queued_wind=wind
 			say("已蓄力，落锅自动接颠")
 		return
-	bullseye=absf(wind-.34)<=.043
-	power=1.-smoothstep(.115,.42,absf(wind-.34))
+	bullseye=WokBeat.gold(wind)
+	power=WokBeat.power(wind)
 	wind=0.
 	launch_t=0.
 	for i in 2:break_egg(i,.4+.3*power)
@@ -717,7 +713,7 @@ func physics(dt):
 					c.v=Vector3(-c.pos.x*1.4+rr(-.55,.55),rr(4.2,5.2)+power*4.55,-c.pos.z*1.3+rr(-.4,.4))
 					c.fold=0.
 					c.contact=0.
-			if launch_t>.51+.34*power:
+			if launch_t>WokBeat.flight(power):
 				launch_t=-1.
 				impacts+=1
 				rebound=.083
@@ -779,7 +775,10 @@ func physics(dt):
 		dest.x=axis*1.43
 		dest.y=maxf(.38+.29*axis*axis,ball(dest.x,dest.z)+.12)
 	elif right.length()<.2:dest=REST_TOOL
-	dest=dest.lerp(Vector3(.29,1.78,-.07) if launch_t<0 else Vector3(1.87,1.65,-.06),lift)
+	# Park the ladle above the near rim during a toss. Follow the same
+	# path back to rest instead of crossing over the ingredient trays.
+	clearance=move_toward(clearance,1. if launch_t>=0. else 0.,dt*4.4)
+	dest=dest.lerp(Vector3(.29,1.78,-.07),lift)+Vector3(.50,.07,2.11)*clearance
 	if noodles and phase=="cook" and active<0 and launch_t<0 and not soft_state.is_empty():
 		if right.y<-.5:
 			scoop_age+=dt
@@ -824,10 +823,14 @@ func physics(dt):
 	wrist_load=lerpf(wrist_load,minf(.54,wind),1.-exp(-dt*19.))
 	var pitch=wrist_load*.37-.215*arc+.037*speed.z+catch_flex
 	anchor_roll=lerpf(anchor_roll,clampf(pitch,-.19,.23),1.-exp(-dt*18.))
-	hands[0][2].basis=pan_grip_rest*Basis(Vector3.RIGHT,anchor_roll)
+	# As the wok tips, turn the handle in the palm so the elbow stays down.
+	var tip_roll=.68*pan.rotation.x if phase=="plate" else 0.
+	hands[0][2].basis=pan_grip_rest*Basis(Vector3.RIGHT,anchor_roll+tip_roll)
 	if active<0:
 		spoon.position=tool
-		spoon.basis=Basis(Vector3.UP,SHAFT_YAW-.31*lift)*Basis(Vector3.BACK,SHAFT_TILT-.22*lift+.11*press+.065*axis)*Basis(Vector3.RIGHT,ladle_roll)
+		var yaw=SHAFT_YAW+.16*lift-.25*clearance
+		spoon.basis=Basis(Vector3.UP,yaw)*Basis(Vector3.BACK,SHAFT_TILT-.22*lift+.11*press+.065*axis)*Basis(Vector3.RIGHT,ladle_roll)
+	var roll_goal=0.
 	if scoop_age>0:
 		var tip=smoothstep(release_at,release_at+.78,scoop_age) if mouse_cook.scoop>0. else smoothstep(.64,1.55,scoop_age)
 		if mouse_cook.scoop>0.:
@@ -835,7 +838,10 @@ func physics(dt):
 			var roll=mouse_cook.roll_input*smoothstep(.26,.53,scoop_age)
 			tip=lerpf(tip,1. if roll>0. else 0.,absf(roll))
 			tip=lerpf(tip,1.,smoothstep(.89,1.21,scoop_age))
-		spoon.basis=spoon.basis*Basis(Vector3.RIGHT,-.36+.93*tip)
+		roll_goal=-.36+.93*tip
+	# Recover from a tilted scoop without snapping the blade flat in one step.
+	noodle_roll=move_toward(noodle_roll,roll_goal,dt*5.6)
+	if active<0 and noodle_roll!=0.:spoon.basis=spoon.basis*Basis(Vector3.RIGHT,noodle_roll)
 	if phase=="plate":
 		var carry=smoothstep(.01,.84,clock-served_at)
 		spoon.position+=Vector3(carry*5.7,carry*1.6,0)
@@ -972,7 +978,9 @@ func catch_noodles(origin):
 					break
 		best[n].x+=cover
 	best.sort()
-	bundle_count=mini(6,ceili(sqrt(float(best.size()))*1.24))
+	# A glancing pass may have just one candidate. Never grow the list
+	# with null entries when choosing which strands to carry.
+	bundle_count=mini(best.size(),mini(6,ceili(sqrt(float(best.size()))*1.24)))
 	bundle_mass=0.
 	# Keep the original order across the blade so the supports never cross.
 	while bundle_count>3 and best[bundle_count-1].x>.34:
@@ -1006,7 +1014,7 @@ func init_pasta_cache():
 	if not native_tubes:return
 	tube_points.resize(57*24+1+2*TUBE_N)
 	for i in 57:
-		var shade=Color("fff6db").lerp(Color("cc8d57"),.27+.25*sin(i))
+		var shade=Visuals.strand_color(i)
 		for j in 47*6:tube_color.append(shade)
 		for k in 46:
 			for j in 6:
@@ -1016,15 +1024,15 @@ func init_pasta_cache():
 func make_bed():
 	noodle_base=mesh_at(bed_mesh,food)
 	noodle_base.material_override=strand_mat
-func bake_bed():
+func bake_bed(underlay=true):
 	var st=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count=0
-	for j in 114:
-		var pts=plate_strand(j+57)
+	for j in (114 if underlay else 57):
+		var pts=plate_strand(j+57 if underlay else j)
 		var h=.14+.47*fmod(.67+j*.75488,1.)
-		for i in pts.size():
-			pts[i].y=.113+maxf(.0,pts[i].y-.109)*h
+		if underlay:
+			for i in pts.size():pts[i].y=.113+maxf(.0,pts[i].y-.109)*h
 		var prev=Vector3.UP
 		for i in 47:
 			var at=i/2
@@ -1035,8 +1043,9 @@ func bake_bed():
 			for k in 7:
 				var normal=prev.rotated(dir,k*TAU/7.)
 				st.set_normal(normal)
-				st.set_color(Color("b78159").lerp(Color("ffda9e"),h+.17*sin(j)))
-				st.add_vertex(here+normal*.038)
+				st.set_color(Color("b78159").lerp(Color("ffda9e"),h+.17*sin(j)) if underlay else Visuals.strand_color(j))
+				st.set_uv(Vector2(fmod((j+int(underlay)*57)*.618034+.318,1.),i/46.))
+				st.add_vertex(here+normal*(.038 if underlay else Visuals.RADIUS))
 				if i:
 					var x=count-k+(k+1)%7
 					for idx in [count-7,count,x-7,x-7,count,x]:st.add_index(idx)
@@ -1244,13 +1253,22 @@ func draw_immediate_rods():
 				normals.append(n)
 				if i>0:
 					im.surface_set_normal(prev[j])
-					im.surface_add_vertex(display_pts[i-1]+prev[j]*.034)
+					im.surface_add_vertex(display_pts[i-1]+prev[j]*Visuals.RADIUS)
 					im.surface_set_normal(n)
-					im.surface_add_vertex(display_pts[i]+n*.034)
+					im.surface_add_vertex(display_pts[i]+n*Visuals.RADIUS)
 			
 			prev=normals
 		im.surface_end()
 func _process(dt):
+	if counter.tick(minf(dt,.2)):
+		$HUD/Panel.queue_redraw()
+		return
+	if service.mentor.running:
+		var was_playing=service.mentor.watching()
+		service.mentor.tick(minf(dt,.2))
+		if was_playing or service.mentor.watching():
+			$HUD/Panel.queue_redraw()
+			return
 	if paths.size()<57 and chunks.size()==19:
 		var idx=paths.size()/3
 		prepare_paths(idx,chunks[idx].home)
@@ -1266,7 +1284,7 @@ func _process(dt):
 	timeout-=dt
 	var steps=clampi(ceili(dt*120),1,24)
 	for i in steps:physics(dt/steps)
-	grip_test=move_toward(grip_test,1. if phase=="prep" and held(KEY_F) else 0.,dt*3.)
+	grip_test=move_toward(grip_test,1. if phase=="prep" and held(KEY_F8) else 0.,dt*3.)
 	update_prep()
 	animate_hands(dt)
 	service.tick(dt)
@@ -1280,24 +1298,20 @@ func _process(dt):
 		return
 	update_load(dt)
 	if noodles and elapsed_item(MAIN)>-.245:draw_noodles(dt)
-	var brown=clampf((char_level+maxf(0.,progress-108.)*.74)*.012,0,1)
-	var glaze=Color("ffdf83") if chef.coated else (Color("ffdb86") if EGG1 in entered else Color("fff3c0"))
-	grain_mat.albedo_color=Color.WHITE.lerp(glaze,minf(1.,progress*.01)).lerp(Color("603018"),brown)
-	strand_mat.albedo_color=Color("ffe189").lerp(Color("ffbc64"),minf(1.,progress*.01)).lerp(Color("652609"),brown)
-	if SOY in entered:
-		var stain=smoothstep(0.,1.08,elapsed_item(SOY))*minf(1.65,seasoning.doses.get(SOY,.55)/.55)
-		grain_mat.albedo_color*=Color.WHITE.lerp(Color("fedd9a"),stain)
-		strand_mat.albedo_color*=Color.WHITE.lerp(Color("dfae76"),stain)
+	var brown=Visuals.scorch(char_level,progress)
+	var dose=seasoning.doses.get(SOY,.55) if SOY in entered else 0.
+	var age_soy=elapsed_item(SOY) if SOY in entered else 0.
+	grain_mat.albedo_color=Visuals.staple_color(false,progress,brown,EGG1 in entered,chef.coated,dose,age_soy)
+	strand_mat.albedo_color=Visuals.staple_color(true,progress,brown,EGG1 in entered,chef.coated,dose,age_soy)
 	for pair in colors:
 		var id=pair[2]
-		var raw=Color("abb0af") if id==1 else (Color("e2796e") if id==2 else pair[1].lightened(.25))
-		var item=EGG1 if id==5 else (ONION if id==6 else (id+6 if id>=7 else SIDE_IDS[id]))
+		var item=Visuals.ingredient(self,id)
 		var f=clampf(chef.fraction(item),0.,1.)
-		var toast=clampf(brown*.82+(1.-chef.texture(item))*.26,0.,1.)
+		var toast=Visuals.toast_level(brown,chef.texture(item))
 		if id==1:
 			prawn_finish.set_shader_parameter("cooked",f)
 			prawn_finish.set_shader_parameter("toast",toast)
-		pair[0].albedo_color=raw.lerp(pair[1],f).lerp(Color("4b2010"),toast)
+		pair[0].albedo_color=Visuals.side_color(id,pair[1],f,toast)
 	var u=smoothstep(.61,1.57,clock-served_at) if phase=="plate" else 0.
 	if physical_plate():u=smoothstep(1.19,2.29,clock-served_at)
 	dining.update(u)
@@ -1377,18 +1391,27 @@ func gold_fx():
 		ui.draw_line(p,p+d*(24.-21.*u),col,3.,true)
 		ui.draw_circle(p,3.*(1.-u),Color(1,1,.76,1.-u))
 func hud():
-	if service.screen=="stock":service.line.career.stock_view();return
-	if counter.editing:counter.draw();return
+	if service.mentor.watching():
+		service.mentor.draw()
+		return
+	if service.screen=="stock":
+		service.line.career.stock_view()
+		if service.mentor.enabled:mascot.show(Vector2(580,106),87.,mascot.Pose.PEEK,clock)
+		return
 	if after_hours():
 		service.line.summary()
-		counter.button(586)
+		if service.mentor.enabled:mascot.show(Vector2(558,111),95.,mascot.Pose.NAP,clock)
 		return
 	draw_hud()
 	mouse_cook.draw()
 	seasoning.draw()
+	service.mentor.draw()
+	if counter.moving:counter.draw()
 func draw_hud():
 	gold_fx()
-	if service.screen!="":service.draw_menu();counter.button(625);return
+	if service.screen!="":
+		service.draw_menu()
+		return
 	draw_sides()
 	if service.mode!="free":service.draw_game();return
 	var ui=$HUD/Panel
@@ -1411,8 +1434,7 @@ func draw_hud():
 		t(1052,675,196,"空格   再来",20)
 		return
 	box(20,14,390,69,INK,32)
-	var width=cat.get_width()/3.
-	ui.draw_texture_rect_region(cat,Rect2(28,7,84,80),Rect2(0,0,width,cat.get_height()))
+	mascot.show(Vector2(69,83),71.,mascot.Pose.PEEK,clock)
 	t(109,57,193,"Esc"+" 菜单",24)
 	t(306,56,86,"炒面" if noodles else "炒饭",20,GOLD)
 	box(1022,18,236,60,INK,29)
@@ -1435,12 +1457,14 @@ func draw_hud():
 		t(336,589,608,"趁热上桌  ·  %s%s    锅气 %d   焦化 %d%%"%[flavor,"炒面" if noodles else "炒饭",aroma,minf(100,char_level)],20,GOLD)
 	box(0,620,1280,100,"231b25fa",0)
 	draw_actions()
-	t(220,660,620,"拖料入锅    上滑挑面    左移快落    右移慢落    空格颠锅" if noodles else "拖食材入锅    慢推快翻    空格蓄力松开颠锅",18)
+	var controls="拖料入锅    上滑挑面    左移快落    右移慢落    空格颠锅" if noodles else "拖入锅下料    长按换位    慢推快翻    空格颠锅"
+	if not pending(OIL):controls="按住 Z 倒油，绿区松开    X 蛋    C 葱    F 饭    G 面"
+	t(220,660,620,controls,18)
 	t(220,691,620,"A / D 摇锅    I 挑面    K 压饭    滚轮调火    R 重来",17,JADE)
 func draw_actions():
 	for j in 2:
 		var x=[16,1056][j]
-		var label=["Z 撤回","Enter 出锅"][j]
+		var label=["退格键  撤回","Enter 出锅"][j]
 		var w=206 if j==1 else 189
 		box(x,639,w,55,["653547","156353","b74123"][j])
 		t(x,675,w,label,19)
@@ -1462,7 +1486,7 @@ func is_side(id):
 func label_for(id):
 	return NAMES[SIDE_IDS.find(id)] if is_side(id) else LABELS[id]
 func handle_end(id):
-	return grip_offset(id).x+(.17 if is_side(id) or id in [MAIN,OTHER] else .28)
+	return grip_offset(id).x+(.21 if is_side(id) else (.18 if id in [MAIN,OTHER] else .28))
 func station_id(k):
 	if k in [8,9] and noodles!=(k==9):return OTHER
 	return pantry.vessel(k)
@@ -1475,6 +1499,7 @@ func draw_sides():
 	for k in counter.available():
 		if not service.line.career.usable(k):continue
 		var id=station_id(k)
+		if counter.moving and k in [counter.candidate,counter.destination]:continue
 		var p=station_label(k)
 		var on=mouse_cook.dragging==k or (mouse_cook.hover==k and mouse_cook.dragging<0)
 		var caption=pantry.ITEMS[k]
@@ -1494,9 +1519,17 @@ func draw_sides():
 		if id not in entered and (id in jobs or active==id):
 			caption+=(" · "+str(jobs.find(id)+1) if id in jobs else " 入锅")
 			color="a45829"
-		var w=44 if caption.length()<3 else 82
+		var hot=pantry.KEY_LABELS.get(k,"")
+		var badge=22 if hot!="" else 0
+		if k==10 and OIL in entered:
+			caption=["少油","适量","多油"][seasoning.oil_level()+1]
+			if seasoning.oil_level()!=0:color="873928"
+		var w=clampi(caption.length()*14+15+badge,46,102)
 		box(p.x-w*.5,p.y-11,w,22,GOLD if on else color,11)
-		t(p.x-w*.5,p.y+5,w,caption,14,INK if on else PAPER)
+		if badge:
+			box(p.x-w*.5+3,p.y-9,19,18,INK if on else GOLD,7)
+			t(p.x-w*.5+3,p.y+5,19,hot,13,GOLD if on else INK)
+		t(p.x-w*.5+badge,p.y+5,w-badge,caption,14,INK if on else PAPER)
 const OTHER=12
 const MAIN=4
 const SALT=5
@@ -1504,7 +1537,7 @@ const SOY=6
 const ONION=7
 const LABELS=["倒油","磕蛋","第二颗蛋","配菜","主食","撒盐","淋酱油","撒葱花"]
 const REST_TOOL=Vector3(1.04,1.02,1.12)
-const SHAFT_YAW=-1.06
+const SHAFT_YAW=-.72
 const SHAFT_TILT=.33
 const SPOON_GRIP=Vector3(2.47,.29,0)
 var station
@@ -1658,7 +1691,7 @@ func build_station():
 		trays.append(props)
 		var spout=Vector3.ZERO
 		if i in [EGG1,EGG2]:
-			disc(station,Vector3(locations[i].x,.074,locations[i].z),.26,.114,"233b46")
+			disc(station,locations[i]-Vector3.UP*.256,.26,.114,"233b46")
 			var halves=[]
 			for sign_value in [-1,1]:
 				var half=eggshell(sign_value)
@@ -1743,8 +1776,8 @@ func oil_point(a,r):
 	var v=Vector2(cos(a),sin(a))*radius+offset
 	return Vector3(v.x,ball(v.x,v.y)+.028,v.y)
 func grip_offset(id):
-	if id in [EGG1,EGG2]:return Vector3(.065,.081+.024*peel,.014)
-	return Vector3(.62 if is_side(id) else (.88 if id in [MAIN,OTHER] else .66),0,0)
+	if id in [EGG1,EGG2]:return Vector3.ZERO
+	return Vector3(.74 if is_side(id) else (.94 if id in [MAIN,OTHER] else .72),0,0)
 func pending(id):
 	return entered.has(id) or active==id or id in jobs
 func action_name():
@@ -1752,17 +1785,24 @@ func action_name():
 func place(a,b,t,h):
 	var u=smoothstep(0.,1.,clampf(t,0.,1.))
 	var result=a.interpolate_with(b,u)
-	result.origin.y+=4.*u*(1.-u)*h
+	var arc=4.*u*(1.-u)*h
+	result.origin.y+=arc
+	# Sweep towards the cook during a high reach, keeping the cuff clear of
+	# the bottles and the shoulder below the first-person camera.
+	result.origin.z+=arc*.88*(1.-smoothstep(-.34,1.,result.origin.z))
 	return result
 func grip_pose(id):
 	var prop=vessels[id]
 	var tilt=prop.rotation.x
-	var wrist=Basis(Vector3.RIGHT,.21+tilt*.79)
+	var shelf=1.-smoothstep(-1.39,-.67,prop.position.z)
+	var wrist=Basis(Vector3.RIGHT,.19+tilt*.14+.11*shelf)
 	if id in [EGG1,EGG2]:
-		wrist=prop.basis*Basis(Vector3.RIGHT,.16+.075*peel)*Basis(Vector3.BACK,-.058+.023*peel)
+		wrist=prop.basis*Basis(Vector3.RIGHT,-.17*(1.-peel)+.39*shelf)
 	return Transform3D(wrist,prop.transform*grip_offset(id))
 func spoon_grip():
-	return Transform3D(spoon.basis*Basis(Vector3.RIGHT,.31+.17*press-.11*lift-.22*ladle_roll),spoon.transform*SPOON_GRIP)
+	# Let the shaft roll in the fingers while the forearm stays below the hand.
+	var roll=atan2(-spoon.basis.z.y,spoon.basis.y.y)
+	return Transform3D(spoon.basis*Basis(Vector3.RIGHT,.46+.10*press-.08*lift-.69*roll),spoon.transform*SPOON_GRIP)
 func setup_move(id):
 	early_warning=-1.
 	pantry.remember(id)
@@ -1777,7 +1817,7 @@ func add_contact(id):
 	play_effect(audio.egg)
 	match id:
 		OIL:
-			slick=.19
+			slick=[.10,.19,.29][seasoning.oil_level()+1]
 			say("A / D"+" 左右晃锅，让油铺开")
 		EGG1,EGG2:pass
 		_ when is_side(id):
@@ -1817,7 +1857,7 @@ func prep_tick(dt):
 			if dir!=0 and dir!=last_dir:
 				last_dir=dir
 				slid+=1
-				slick=minf(1.,slick+.32)
+				slick=minf(.69 if seasoning.oil_level()<0 else 1.,slick+.32)
 				if slid==3:
 					say("滑锅完成")
 					play_effect(audio.perfect)
@@ -1862,7 +1902,7 @@ func prep_tick(dt):
 		peel=crack*(1.-.38*relax)
 		var roll=(-.17*reach+.38*tap+.10*rise+.18*crack)*(1.-relax)
 		var flick=(.23*reach-.52*tap+.14*rise-.23*crack)*(1.-relax)
-		carry.basis=Basis(Vector3.UP,-.13*rise*(1.-relax))*Basis(Vector3.BACK,flick)*Basis(Vector3.RIGHT,roll)
+		carry.basis=Basis(Vector3.UP,.48*rise*(1.-relax))*Basis(Vector3.BACK,flick)*Basis(Vector3.RIGHT,roll)
 		carry.origin=knock.lerp(tip,rise)
 		carry.origin.y+=.34*(1.-tap)*(1.-rise)+.16*sin(PI*rise)-.074*crack
 		carry.origin.z+=.28*sin(PI*rise)
@@ -1941,7 +1981,8 @@ func update_prep():
 		if active in [EGG1,EGG2] and hi-lo>.02:
 			egg_stream(tip,dest,lo,hi,t)
 		elif active in [OIL,SOY] and hi-lo>.02:
-			var tint="f5a51b" if active==OIL else ("622718" if active==SOY else "ffe4a9")
+			var tint="f5a51b" if active==OIL else "622718"
+			var thickness=clampf(sqrt(seasoning.oil_dose()/seasoning.OIL_TARGET),.54,1.5) if active==OIL else 1.
 			for i in jets.size():
 				var f=lerpf(lo,hi,i/16.)
 				var e=lerpf(lo,hi,(i+1)/16.)
@@ -1952,7 +1993,7 @@ func update_prep():
 				var j=jets[i]
 				j.visible=true
 				j.position=(a+b)*.5
-				j.scale=Vector3(1.,a.distance_to(b)+.009,1.)*(Vector3(1.44,1,1.44)*(1.-.77*lo) if active in [EGG1,EGG2] else Vector3.ONE)
+				j.scale=Vector3(thickness,a.distance_to(b)+.009,thickness)
 				j.quaternion=Quaternion(Vector3.UP,(b-a).normalized())
 				j.material_override.albedo_color=Color(tint)
 		elif active==SALT:
@@ -1988,6 +2029,7 @@ func update_prep():
 		m.clear_surfaces()
 		pool.transform=pan.transform
 		var radius=(.46+slick*.92)*smoothstep(-.04,.44,elapsed_item(OIL))
+		radius*=clampf(sqrt(seasoning.oil_dose()/seasoning.OIL_TARGET),.65,1.23)
 		pool.material_override.albedo_color=Color(.99,.63,.14,(.33-.2*slick)*(1.-.83*smoothstep(0.,1.,elapsed_item(EGG1))))
 		for k in 6:
 			m.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
@@ -2045,7 +2087,7 @@ func update_load(dt=0.):
 			node.position=node.position.lerp(parent.affine_inverse()*p,u)
 			node.rotation.z+=u*.28*sin(a)
 func hint_prep():
-	if active>=0:return label_for(active)+"   ·   排队 %d 份   ·   Z 撤回"%jobs.size()
+	if active>=0:return label_for(active)+"   ·   排队 %d 份   ·   退格键撤回"%jobs.size()
 	if phase=="cook" and MAIN in entered:
 		if progress>=85:
 			var waiting=chef.under()

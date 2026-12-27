@@ -22,6 +22,19 @@ var doses={}
 var contact={}
 var high=0
 var marked=-1
+var demo_style=-1
+const OIL_TARGET=.50
+const OIL_MARGIN=.15
+func target(k):
+	return OIL_TARGET if k==10 else profile(customer())[k+1]
+func oil_dose():
+	return doses.get(g.OIL,OIL_TARGET)
+func oil_level():
+	var diff=oil_dose()-OIL_TARGET
+	return -1 if diff < -OIL_MARGIN-.00001 else (1 if diff>OIL_MARGIN+.00001 else 0)
+func oil_issue():
+	if not g.OIL in g.entered:return ""
+	return ["油太少","","油太多"][oil_level()+1]
 func reset():
 	cancel()
 	doses.clear()
@@ -37,26 +50,31 @@ func customer():
 			if a.token==marked:return a.id
 	return -1
 func style(id):
+	if demo_style>=0:return demo_style
 	if id<0:return 0
 	if g.service.mode=="order":return g.service.line.requests.get(id,{}).get("style",PREF[id])
 	return PREF[id]
 func profile(id):
 	return TYPES[style(id)]
 func start(k):
-	if holding>=0 or g.pending(5+k):return
+	if holding>=0 or g.pending(g.pantry.vessel(k)):return
 	holding=k
 	amount=0.
 func finish(k):
 	if holding!=k:return
-	if not g.pending(5+k):
-		doses[5+k]=maxf(.04,amount)
+	var id=g.pantry.vessel(k)
+	if not g.pending(id):
+		doses[id]=maxf(.04,amount)
 		g.pantry.pick=k
 		g.pantry.drop()
+		if id==g.OIL:g.pantry.message(["油偏少","油量正好","油偏多"][oil_level()+1]+"  ·  %.2f 秒"%oil_dose())
 	cancel()
 func tick(dt):
 	if holding>=0:amount=minf(1.2,amount+dt)
 func record(id):
 	contact[id]=g.progress if g.MAIN in g.entered else -1.
+	if id==g.OIL:
+		g.service.celebrate(["油少了，勤翻底","油量正好","油多了，成菜会偏腻"][oil_level()+1]+"  ·  A / D 滑锅")
 	if id in [5,6]:
 		var issue=problem(customer(),id)
 		g.service.celebrate(issue if issue!="" else ("盐量正好" if id==5 else "上色正好"))
@@ -92,6 +110,9 @@ func technique(id):
 	return false
 func factor(id,issues):
 	var value=1.
+	if oil_issue()!="":
+		issues.append(oil_issue())
+		value-=.06
 	for k in [5,6]:
 		var issue=problem(id,k)
 		if issue!="":
@@ -105,9 +126,12 @@ func draw():
 	if not g.pantry.ready():return
 	var id=customer()
 	var p=profile(id)
-	var title="家常 · 点客人看口味" if id<0 and g.service.mode=="order" else p[0]+" · "+p[7]
-	g.box(10,244,197,139,"261927ef",16)
-	g.t(10,268,197,title,15,"7cf5c2" if id>=0 and technique(id) else "ffd483")
+	var title="家常 · 点客人看口味" if id<0 and g.service.mode=="order" and demo_style<0 else p[0]+" · "+p[7]
+	# Clear the left wrist and pan handle, even at the top of a toss.
+	var serving=g.service.mode=="order"
+	var top=196 if serving else 98
+	g.box(10,top,197,96 if serving else 126,"261927ef",16)
+	g.t(10,top+20,197,title,15,"7cf5c2" if (id>=0 or demo_style>=0) and technique(id) else "ffd483")
 	if g.service.mode=="order":
 		var sub="熟度区间按实际入锅算"
 		var alert=false
@@ -123,12 +147,12 @@ func draw():
 			elif g.progress>76. and (not g.pending(5) or not g.pending(6)):
 				sub="还缺盐，注意用量" if not g.pending(5) else "缺酱油，颜色会浅"
 				alert=true
-			elif id>=0 and technique(id):sub="口味手法达标 · 看三段" if g.service.line.career.kind(id) else "手法达标 · 留意火候"
+			elif (id>=0 or demo_style>=0) and technique(id):sub="口味手法达标 · 看三段" if g.service.line.career.kind(id) else "手法达标 · 留意火候"
 		g.box(10,389,197,33,"a33923f5" if alert else "261927ed",13)
 		g.t(10,411,197,sub,15,"fff1ce" if alert else "8ceeca")
 	for i in 2:
 		var k=i+5
-		var y=293+i*45
+		var y=top+(39+i*32 if serving else 47+i*45)
 		var goal=p[i+1]
 		var h=holding==i
 		var actual=amount if h else doses.get(k,0.)
@@ -148,11 +172,12 @@ func draw():
 		g.box(23+142*(goal-tolerance(id)),y+7,284*tolerance(id),9,"39bd93",3)
 		g.box(23+142*actual,y+4,4,15,"fff4ce",2)
 	if holding>=0:
-		var goal=p[holding+1]
+		var goal=target(holding)
+		var margin=OIL_MARGIN if holding==10 else tolerance(id)
 		g.box(290,478,320,65,"251726f5",19)
-		var msg="偏少" if amount<goal-tolerance(id) else ("过量" if amount>goal+tolerance(id) else "现在松开")
+		var msg="偏少" if amount<goal-margin-.00001 else ("过量" if amount>goal+margin+.00001 else "现在松开")
 		g.t(290,504,320,"%s   %.2f 秒   ·   %s"%[g.pantry.ITEMS[holding],amount,msg],19,"ffe09b")
 		g.box(305,518,288,10,"814251",5)
-		g.box(305+240*(goal-tolerance(id)),516,480*tolerance(id),14,"40c793",5)
+		g.box(305+240*(goal-margin),516,480*margin,14,"40c793",5)
 		g.box(305+240*amount,513,5,20,"ffffff",2)
 

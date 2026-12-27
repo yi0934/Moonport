@@ -59,7 +59,7 @@ func run():
 		if id==4:assert(g.noodles==(k==9))
 		step(210)
 		assert(g.entered.size()==1 and id in g.entered)
-		g.key_down(KEY_Z)
+		g.key_down(KEY_BACKSPACE)
 		step(2)
 		assert(g.phase=="prep")
 	print("PASS 12 individual click, cancel, drag, contact, undo")

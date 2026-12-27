@@ -2,13 +2,12 @@ extends RefCounted
 # Fixed lengths match WokLab/limbs.py. Local -Z runs from wrist/shoulder to elbow.
 const ARM=3.
 const FORE=2.51
-const DIGITS=["Index","Middle","Ring","Little","Thumb"]
+var rig
 var sk
 var anchor
 var upper
 var fore
 var side
-var chains=[]
 var elbow=Vector3.ZERO
 var wrist=Vector3.ZERO
 var shoulder=Vector3.ZERO
@@ -16,16 +15,16 @@ var last_error=0.
 var hits=0
 var contacts=0
 var angles=[0.,0.,0.,0.,0.]
-var last_pole=Vector3.ZERO
 var obstacles=[]
 var pulse=0.
 var watch
 var squeeze=0.
-var opposition=0.
 func _init(g,hand,sign_value):
 	side=sign_value
 	anchor=hand[2]
 	sk=hand[0]
+	rig=hand[1]
+	angles=rig.angles
 	upper=g.model("upper",g)
 	fore=g.model("forearm",g)
 	for mesh in [fore,upper]:mesh.get_child(0).rotation.x=-PI*.5
@@ -42,45 +41,51 @@ func _init(g,hand,sign_value):
 		g.disc(fore,Vector3(0,.247,-.47),.177,.077,"d49b43")
 		g.disc(fore,Vector3(0,.293,-.47),.149,.028,"192338")
 		for i in range(-1,2):g.orb(fore,Vector3(.051*i,.315,-.47),Vector3(.011,.012,.053),"6dffff")
-	for j in 5:
-		var links=[]
-		for k in 3:
-			var id=sk.find_bone(DIGITS[j]+str(k+1))
-			var rest=sk.get_bone_global_rest(id)
-			var last=rest * Vector3(0,[.18,.188,.176,.151,.185][j],0)
-			if k<2:last=sk.get_bone_global_rest(sk.find_bone(DIGITS[j]+str(k+2))).origin
-			links.append([id,rest,rest.affine_inverse()*last,sk.get_bone_rest(id)])
-		chains.append(links)
 func frame(direction):
 	var x=Vector3.UP.cross(-direction).normalized()
 	if x.length_squared()<.01:x=Vector3.RIGHT
 	return Basis(x,(-direction).cross(x).normalized(),-direction)
-func solve(dt,move,active):
+func wrist_load(g):
+	if g.phase=="plate":
+		var t=g.clock-g.served_at
+		var drive=smoothstep(.12,.8,t)*(1.-smoothstep(1.,1.6,t))
+		return Vector2(5.8*drive,side*1.3*drive)
+	if side<0:
+		var flex=rig.toss_flex(g.wind,g.launch_t,g.power,g.catch_flex/.17)
+		if g.launch_t<0. and g.wind<=0.:
+			flex+=1.6*g.blade_load+1.1*g.bundle_mass*g.remaining_load
+		return Vector2(flex,clampf(-g.speed.z*.42,-2.,2.))
+	if g.active>=0:
+		var t=g.motion
+		return Vector2(3.6*smoothstep(.76,1.46,t)*(1.-smoothstep(1.84,2.47,t)),0.)
+	if g.scoop_age>0.:
+		var rise=smoothstep(.12,.55,g.scoop_age)
+		var release=smoothstep(g.release_at,g.release_at+.55,g.scoop_age)
+		var weight=g.bundle_mass*g.remaining_load
+		return Vector2(-2.*(1.-rise)+(5.5+2.5*weight)*rise-7.5*release,2.*g.mouse_cook.roll_input)
+	if g.launch_t>=0.:return Vector2.ZERO
+	var drive=clampf(-g.spoon_v.x/13.,-1.,1.)
+	var pressure=clampf(g.blade_load+g.press,0.,1.)
+	return Vector2(3.*pressure+(3.5+2.*pressure)*drive,2.2*g.ladle_roll)
+
+func solve(g,dt,move):
 	upper.visible=anchor.is_visible_in_tree()
 	fore.visible=upper.visible
 	if not upper.visible:return
-	wrist=anchor.global_transform*Vector3(.49,.28,0)
-	# Reach with the shoulder girdle when the counter is beyond neutral reach.
-	var home=Vector3(side*7.34,2.34,3.69) if side<0 else Vector3(3.65,2.3,8.3)
-	if side>0:
-		var reach=1.-smoothstep(-.9,2.25,wrist.z)
-		home=home.lerp(wrist+Vector3(.25,-.36,5.62),reach)
-	var to=home-wrist
-	var distance=clampf(to.length(),2.36,ARM+FORE-.19)
-	var aim=to.normalized()
-	shoulder=wrist+aim*distance
-	var hint=Vector3(side*1.42,-.48,-.18) if side<0 else Vector3(1.14,lerpf(.35,-.85,smoothstep(-.7,2.1,wrist.z)),.6)
-	var pole=hint.slide(aim).normalized()
-	if last_pole!=Vector3.ZERO:
-		pole=last_pole.lerp(pole,1.-exp(-dt*15.)).slide(aim).normalized()
-	last_pole=pole
-	var u=(FORE*FORE-ARM*ARM+distance*distance)/(2.*distance)
-	elbow=wrist+aim*u+pole*sqrt(maxf(0.,FORE*FORE-u*u))
+	wrist=anchor.global_transform*rig.wrist
+	# Keep the grip fixed to the prop. In first person the shoulder can
+	# follow the reach below the camera, leaving both bones at full length.
+	var back=anchor.global_basis*rig.forearm_axis(wrist_load(g),dt)
+	elbow=wrist+back.normalized()*FORE
+	var home=Vector3(-6.4,.3,6.) if side<0 else Vector3(3.65,.3,8.3)
+	var low=Vector3(-.62,-.35,1.) if side<0 else Vector3(.24,-.62,1.)
+	var toward_body=low.normalized().lerp((home-elbow).normalized(),.40)
+	shoulder=elbow+toward_body.normalized()*ARM
 	last_error=maxf(absf(elbow.distance_to(shoulder)-ARM),absf(wrist.distance_to(elbow)-FORE))
 	fore.transform=Transform3D(frame((elbow-wrist).normalized()),wrist)
 	upper.transform=Transform3D(frame((elbow-shoulder).normalized()),shoulder)
 	pulse=lerpf(pulse,move,1.-exp(-dt*18.))
-	var handle_up=anchor.global_basis.y
+	var handle_up=rig.root.global_basis.x.normalized()*side
 	var bend=atan2(handle_up.dot(fore.basis.x),handle_up.dot(fore.basis.y))
 	fore.rotate_object_local(Vector3.BACK,clampf(-bend*.64,-.82,.82))
 	squeeze=lerpf(squeeze,pulse,1.-exp(-dt*11.))
@@ -96,72 +101,28 @@ func configure(g):
 	obstacle(grip*Vector3(-.78,0,0),grip*Vector3(.71,0,0),.151)
 	for i in g.vessels.size():
 		var vessel=g.vessels[i]
-		if vessel.position.distance_squared_to(anchor.position)>3.8:continue
+		if i!=g.active or vessel.position.distance_squared_to(anchor.position)>3.8:continue
 		if i in [1,2]:
 			for half in g.shell[i-1]:
 				var h=half.global_transform
-				obstacle(h*Vector3(0,.076,0),h*Vector3(0,.15,0),.179)
+				obstacle(h*Vector3(0,.016,0),h*Vector3(0,.124,0),.214)
 		else:
 			var x=g.handle_end(i)
-			obstacle(vessel.transform*Vector3(.25,0,0),vessel.transform*Vector3(x,0,0),.122)
+			obstacle(vessel.transform*Vector3(.25,0,0),vessel.transform*Vector3(x,0,0),.097 if g.is_side(i) else .122)
 			if i in [0,5,6]:
 				obstacle(vessel.transform*Vector3(0,-.19,0),vessel.transform*Vector3(0,.12,0),.31)
-# Capsule/capsule intersection in palm space, on all three phalanges.
-func collides(a,b,r):
-	for shape in obstacles:
-		var pts=Geometry3D.get_closest_points_between_segments(a,b,shape[0],shape[1])
-		if pts[0].distance_squared_to(pts[1])<pow(r+shape[2],2):return true
-	return false
-func pose(j,q,spread,apply):
-	var parent=sk.get_bone_global_rest(1)
-	var finger=chains[j]
-	for k in 3:
-		var link=finger[k]
-		var rest=link[1]
-		var rot=Basis(Vector3.RIGHT,-side*q*([.21,.91,.86][k]+squeeze*[-.036,-.028,.127][k]))
-		if j==4:
-			rot=Basis(Vector3.BACK,q*[.16,.21,.34][k])*Basis(Vector3.RIGHT,-side*q*[.075,.165,.325][k])
-		if k==0 and j==4:
-			rot=Basis(Vector3.BACK,-opposition*.038)*Basis(Vector3.UP,-side*opposition*.025)*rot
-		if k==0:rot=Basis(Vector3.UP,spread)*rot
-		var transform=parent*link[3]
-		var local=rest.basis.inverse()*rot*rest.basis
-		transform.basis=transform.basis*local
-		if apply:
-			sk.set_bone_pose_rotation(link[0],(link[3].basis*local).get_rotation_quaternion())
-		elif collides(transform.origin,transform*link[2],[.089,.093,.086,.074,.104][j]*(.9 if k==2 else 1.)):
-			return true
-		parent=transform
-	return false
 func update(g,amount,effort,dt):
-	var cracking=side>0 and g.active in [1,2]
-	var peel=g.peel if cracking else 0.
-	opposition=lerpf(opposition,(0. if cracking else 1.-amount),1.-exp(-dt*20.))
-	solve(dt,effort,peel)
-	if not fore.visible:return
+	var key="wok" if side<0 else "ladle"
+	var split=0.
+	if side>0 and g.active>=0 and g.motion>=.46 and g.motion<2.715:
+		if g.active in [g.EGG1,g.EGG2]:
+			key="egg"
+			split=g.peel
+		elif g.active in [g.MAIN,g.OTHER]:key="bowl"
+		elif g.is_side(g.active):key="tray"
+		else:key="bottle"
 	configure(g)
-	contacts=0
-	for j in 5:
-		var release=clampf(amount*1.29-[.0,.09,.16,.22,.04][j],0.,1.)
-		var spread=-side*((j-1.5)*(.046*release+.095*peel) if j<4 else -.13*release+.12*peel)
-		if j<4:spread-=side*(-.079 if j<2 else .079)*peel
-		var goal=lerpf(1.04+.046*pulse+.032*j,.18+.054*j,release)
-		if j==4:goal=lerpf(.135,-.42,release)
-		if cracking and g.motion>.716 and g.motion<2.46:
-			goal+=[-.13,.03,.08,-.12,-.16][j]*peel
-		var high=goal
-		var low=minf(goal,.025 if j!=4 else -.46)
-		if pose(j,goal,spread,false):
-			contacts+=1
-			hits+=1
-			for step in 7:
-				var mid=(low+high)*.5
-				if pose(j,mid,spread,false):high=mid
-				else:low=mid
-			goal=low
-		var rate=[30.,34.,31.,26.,26.][j]
-		angles[j]=lerpf(angles[j],goal,1.-exp(-dt*rate)) if goal>angles[j] or release>.1 else maxf(goal,angles[j]-dt*8.5)
-		pose(j,angles[j],spread,true)
-
-
-
+	rig.pose(key,clampf(amount,0.,1.),split,squeeze if key in ["wok","ladle"] else 0.,dt,obstacles)
+	contacts=rig.contacts
+	hits+=contacts
+	solve(g,dt,effort)

@@ -55,10 +55,12 @@ func refill():
 		waves.append(group)
 	
 var line
+var mentor
 var g
 var screen="home"
 var mode="free"
 var cursor=0
+var home=preload("res://home_screen.gd").new()
 
 var order=0
 var device=0
@@ -79,8 +81,9 @@ var until=0.
 func _init(game):
 	g=game
 	line=preload("res://line.gd").new(self,game)
+	mentor=preload("res://master_story.gd").new(game,self,line)
 	book.load(SAVE)
-	if book.get_value("shop","learned",false):cursor=1
+	home.refresh(self)
 func new_pan():
 	strikes=0
 	perfect=0
@@ -95,17 +98,34 @@ func new_pan():
 func best(i):
 	return book.get_value("stars",str(i),0)
 func save():
-	if persist and book.save(SAVE)!=OK:push_warning("无法保存夜市记录")
+	if not persist:return true
+	# Do not rotate the files when a player only visits day-zero preparation.
+	if mentor.alternate and mentor.keep_previous:
+		if FileAccess.file_exists(mentor.SPECIAL_SAVE):
+			var backup=mentor.PREVIOUS_SAVE if home.slots[0].record else mentor.SPECIAL_SAVE+".unreadable"
+			if DirAccess.copy_absolute(mentor.SPECIAL_SAVE,backup)!=OK:
+				push_warning("无法备份师徒篇，已保留原进度")
+				return false
+		mentor.keep_previous=false
+	book.set_value("meta","version",1)
+	if book.save(mentor.SPECIAL_SAVE if mentor.alternate else SAVE)!=OK:
+		push_warning("无法保存夜市记录")
+		return false
+	return true
 func menu():
+	mentor.clear()
 	mode="free"
 	screen="home"
-	cursor=1 if book.get_value("shop","learned",false) else 0
+	cursor=0
+	home.refresh(self)
 	g.reset()
 func board(prepare=false):
 	line.career.managed=prepare
 	line.career.restore()
 	if line.resume_night():return
-	if prepare:line.career.prepare()
+	if prepare:
+		line.career.prepare()
+		if g.previous_slots!=g.counter.places():g.reset()
 	else:line.open()
 func start(kind):
 	mode=kind
@@ -114,21 +134,18 @@ func start(kind):
 	g.selected.fill(false)
 	g.reset()
 func handle(k):
+	if screen in ["home","load"]:
+		home.key(self,k)
+		return true
 	if k==KEY_ESCAPE:
 		menu()
 		return true
 	if mode=="order":return line.key(k)
-	if screen!="":
-		if k in [KEY_A,KEY_LEFT]:cursor=posmod(cursor-1,3)
-		elif k in [KEY_D,KEY_RIGHT]:cursor=(cursor+1)%3
-		elif k in [KEY_SPACE,KEY_ENTER,KEY_E,KEY_1,KEY_2,KEY_3]:
-			if k in [KEY_1,KEY_2,KEY_3]:cursor=k-KEY_1
-			if cursor==1:board(true)
-			else:start("lesson" if cursor==0 else "free")
-		return true
 	if mode=="free":return false
 	if g.phase=="plate":
-		if k in [KEY_SPACE,KEY_ENTER,KEY_E]:board(true)
+		if k in [KEY_SPACE,KEY_ENTER,KEY_E]:
+			mentor.enabled=true
+			board(true)
 		elif k==KEY_R:g.reset()
 		return true
 	if k==KEY_N or k in [KEY_1,KEY_2,KEY_3,KEY_4,KEY_5]:return true
@@ -150,7 +167,7 @@ func landed():
 		run=0
 		celebrate("接住了！下次在绿区松开空格")
 func tick(dt):
-	if mode=="order":line.tick(dt)
+	if mode=="order" and g.seasoning.demo_style<0:line.tick(dt)
 	if g.phase!="cook":return
 	if g.noodles and g.active<0 and g.launch_t<0 and g.MAIN in g.entered:
 		if g.lift>.65:
@@ -195,30 +212,7 @@ func guide():
 		else:n=5
 	return [n+1,tips[n]]
 func draw_menu():
-	var ui=g.get_node("HUD/Panel")
-	var home=screen=="home"
-	g.box(0,0,1280,720,"170f1eda",0)
-	var total=0
-	for i in ORDERS.size():total+=best(i)
-	var width=g.cat.get_width()/3.
-	ui.draw_texture_rect_region(g.cat,Rect2(588,43,104,100),Rect2(0,0,width,g.cat.get_height()))
-	g.t(0,185,1280,"再炒一锅" if home else "今晚，先给谁炒？",40)
-	g.t(0,226,1280,"月港夜市   /   2186   ·   第一次掌勺" if home and cursor==0 else "夜市星级   %d / %d     ·     最长连单   %d"%( [total,ORDERS.size()*3,book.get_value("shop","streak",0)] ),20,GOLD)
-	for i in 3:
-		var x=105+i*360
-		var focus=i==cursor
-		var paper=CREAM if focus else "382731"
-		var text=INK if focus else CREAM
-		var accent="a03d26" if focus else GOLD
-		g.box(x,272,350,254,paper,28)
-		g.box(x+22,292,52,35,"bf4928" if focus else "61414a",15)
-		g.t(x+22,317,52,"0%d"%(i+1),18)
-		if home:
-			g.t(x,375,350,["第一锅","接客挑战" if book.get_value("v2","night",{}).is_empty() else "继续收摊","自由炒"][i],30,text)
-			g.t(x,427,350,["从倒油学到出锅","看配菜下锅，出餐再送","自己配菜，试试手感"][i],21,accent)
-			g.t(x,480,350,["不会炒焦   ·   颠锅选学","第 %d 天   ·   营业 %s"%[book.get_value("shop","day",1),line.stamp(line.duration(book.get_value("shop","day",1)))],"炒饭或炒面   ·   不限时"][i],17,text)
-	g.t(0,598,1280,"鼠标点击选择     或按 1、2、3",22,MINT)
-	g.t(0,646,1280,"Esc"+" 返回主菜单" if not home else "左手控锅   ·   右手掌铲",17)
+	home.draw(self)
 func meter():
 	if not g.has_food():return
 	if g.wind<=.01:return

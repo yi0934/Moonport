@@ -77,7 +77,8 @@ func roll(id):
 		# Give the opening regulars a choice of staples and use another stocked
 		# side for duplicate requests when possible. Never change challenge dishes.
 		if gentle() and not kind and not dish[1].contains("蛋"):
-			if serial==1 and guests.size()==1:dish[2]=not order_for(guests[0].id)[2]
+			if serial==2 and guests.size()==2 and order_for(guests[0].id)[2]==order_for(guests[1].id)[2]:
+				dish[2]=not order_for(guests[0].id)[2]
 			var alternatives=offered.duplicate()
 			for guest in guests:
 				var other=order_for(guest.id)
@@ -204,10 +205,8 @@ func duration(d):
 func stamp(seconds):
 	var n=ceili(seconds-.00001)
 	return "%d:%02d"%[n/60,n%60]
-func open():
-	reaction.clear()
-	closed=false
-	day=maxi(1,int(s.book.get_value("shop","day",1)))
+func restore_progress():
+	day=maxi(0,int(s.book.get_value("shop","day",1)))
 	gear=s.book.get_value("v2","gear",[]).duplicate()
 	seats=4 if 4 in gear else 3
 	requests.clear()
@@ -217,6 +216,11 @@ func open():
 	xp=int(s.book.get_value("v2","xp",0))
 	practice=s.book.get_value("v2","practice",{}).duplicate()
 	studied_today=s.book.get_value("v2","studied",[]).duplicate()
+func open():
+	reaction.clear()
+	closed=false
+	restore_progress()
+	day=maxi(1,day)
 	daily_hits=0
 	start_xp=xp
 	best_dish=0
@@ -259,6 +263,7 @@ func open():
 			var id=g.pantry.vessel(k)
 			g.vessels[id].visible=career.usable(k) and (k<12 or k in g.counter.available())
 	else:clear_pan()
+	s.mentor.start()
 func clear_pan():
 	preset=-1
 	paid=false
@@ -291,6 +296,8 @@ func arrive(slot):
 		deck.append_array(s.waves.pop_front())
 		return arrive(slot)
 	var id=deck.pop_at(index)
+	var named=s.mentor.opening_id(serial)
+	if named>=0:id=named
 	invitation=0
 	# On easy shifts leave both front seats for regulars, with one optional VIP later.
 	var invite_now=serial==2 if gentle() or day<=7 else serial%5==0
@@ -305,6 +312,7 @@ func arrive(slot):
 			invitation=n
 	if invitation or high_effort(id):last_demanding=serial
 	roll(id)
+	s.mentor.adapt(id,serial)
 	invitation=0
 	var patience=float(74+(id*11)%16+slot*3) if day==1 else maxf(29,62+(id*7)%10-pressure()*4)
 	if id<s.SPECIAL:patience=82.-pressure()*5.
@@ -332,6 +340,7 @@ func end_shift():
 	remaining=0.
 	closed=true
 	finishing=false
+	s.mentor.close_night()
 	s.book.set_value("shop","day",day+1)
 	close_day()
 
@@ -369,7 +378,7 @@ func tick(dt):
 		# Suggest a waiting regular. Clicking another ticket always takes priority.
 		var next=null
 		for a in guests:
-			if a.time<a.walk+.26 or career.kind(a.id):continue
+			if a.time<a.walk+.26 or career.kind(a.id) or s.mentor.taken(a):continue
 			if not next or a.left<next.left:next=a
 		if next:
 			focus=next.seat
@@ -380,6 +389,7 @@ func guest_at(slot):
 		if guest.seat==slot:return guest
 	return null
 func guest_name(id):
+	if s.mentor.running and id==17 and day==3:return "退休校长"
 	var n=career.kind(id)
 	return ["","御膳评委","金勺侠","冰晶使者","熔岩将军"][n] if n else s.ORDERS[id][0]
 func recipe(id):
@@ -468,12 +478,16 @@ func deliver(slot):
 	if not a or a.left<=0 or (DisplayServer.get_name()!="headless" and a.token not in drawn):
 		s.celebrate("这位已经走了，请重新选")
 		return
+	if s.mentor.taken(a):
+		s.celebrate("这桌师傅在做，换一桌送餐")
+		return
 	if a.time<a.walk+.26:
 		s.celebrate("等顾客点完餐再送")
 		return
 	var id=a.id
 	var card=order_for(id)
 	last_bill=bill(id)
+	if s.mentor.offer_retry(a,last_bill):return
 	s.order=id
 	s.book.set_value("shop","cash_cents",cash()+last_bill.pay)
 	var dish=last_bill.dish
@@ -505,6 +519,7 @@ func deliver(slot):
 	last_bill["feedback"]=reaction.text
 	var comment=reaction.tip
 	receipt=comment+"   ·   "+(discovery if discovery!="" else "%d 星   小费 %s"%[s.marks.count(true),money(last_bill.tip)])
+	s.mentor.on_plate(a,last_bill)
 	street.leave(a,reaction.mood>=0,true)
 	guests.erase(a)
 func key(k):
@@ -528,7 +543,7 @@ func tap(p):
 		if g.phase=="plate" and p.x>=177 and p.x<1107:deliver(slot_at(p.x))
 		return true
 	if p.y>=613:
-		if p.x<225:g.key_down(KEY_R if paid else KEY_Z)
+		if p.x<225:g.key_down(KEY_R if paid else KEY_BACKSPACE)
 		elif p.x>993:g.key_down(KEY_SPACE)
 		elif g.phase=="prep":return true
 		else:return false
@@ -571,7 +586,9 @@ func draw():
 		ui.draw_colored_polygon(PackedVector2Array([Vector2(cx-13,y+53),Vector2(cx,y+63),Vector2(cx+13,y+53)]),Color(CREAM))
 		var title=recipe(id).replace(" + ","+").replace("  ·  "," · ")
 		g.t(x,y+22,w,title,15 if seats==4 else 18,DARK)
-		if choose:
+		if s.mentor.taken(a):
+			g.t(x,y+45,w,"陈师傅正在掌勺",15,"116451")
+		elif choose:
 			var b=bill(id)
 			g.t(x,y+45,w,"完成度 %d%%   预计 %s"%[b.pct,money(b.pay)],14 if seats==4 else 16,"116451" if b.pct==100 else "b62f21")
 		else:
@@ -627,7 +644,7 @@ func draw():
 	g.box(0,613,1280,107,DARK,0)
 	if g.phase=="plate":
 		g.box(18,639,188,55,"66333b")
-		g.t(18,675,188,"Z"+" 回锅" if not paid else "已交餐",18)
+		g.t(18,675,188,"退格键  回锅" if not paid else "已交餐",18)
 		g.box(1007,639,253,55,"b74123")
 		g.t(1007,675,253,"空格"+" "+(("收摊" if finishing else "下一锅") if paid else "送给 %d 号"%(focus+1)),20)
 	else:g.draw_actions()
@@ -651,12 +668,12 @@ func draw():
 	if g.phase=="cook" and 0 in perks and g.power>.78 and g.chef.last_catch!=g.chef.used_catch and g.clock-g.chef.last_catch<.72:
 		hint="焰心   ·   现在按 K 压炒，锅温 +18°C"
 	if g.wind>.01 and not prep and g.phase=="cook":hint="金心松开 +12 锅气   ·   空中可蓄下一颠"
+	if prep and guided() and tracked>=0:
+		line="%d 号客人   ·   %s   ·   %s"%[focus+1,recipe(tracked),g.seasoning.profile(tracked)[0]]
+	if prep and not challenge:
+		hint="按住 Z 倒油，绿区松开   ·   X 蛋   C 葱   F 饭   G 面   ·   拖配菜入锅"
+		if g.mouse_cook.dragging>=0:hint="拖进锅里下料   ·   原地长按可换位   ·   右键取消"
 	if g.clock<s.until and s.msg!="" and not paid and not hint.begins_with("焰心"):hint=s.msg
-	if prep and guided():
-		if tracked>=0:
-			line="%d 号客人   ·   %s   ·   %s"%[focus+1,recipe(tracked),g.seasoning.profile(tracked)[0]]
-			hint="橙框为当前订单   ·   点其他顾客可换单"
-		else:hint="等客人点餐后，拖食材到锅里下料"
 	if finishing and not paid:
 		hint="最后一锅   ·   客人会等你，倒计时结束前记得交餐"
 	elif closing_buffer()>0. and remaining<=LAST_CALL and not paid and g.phase!="plate":
@@ -737,8 +754,8 @@ func persist_close():
 func resume_night():
 	var data=s.book.get_value("v2","night",{})
 	if data.is_empty():return false
-	for key in data:
-		if key not in ["study","wins"]:set(key,data[key])
+	for key in ["day","served","lost","offers","picked","opening_cash","best_dish","total_quality","start_xp","fresh","daily_hits"]:
+		if data.has(key):set(key,data[key])
 	career.picked_name=data.get("study","旧版已领悟")
 	career.wins=data.get("wins",0)
 	career.scroll=0
@@ -814,13 +831,17 @@ func summary():
 		g.box(x,150,251,49,s.GOLD if panel==i else "523245",18)
 		g.t(x,182,251,TABS[i],21,DARK if panel==i else CREAM)
 	if panel==0:
+		s.mentor.summary()
 		var stats=[["今日收入",money(cash()-opening_cash)],["平均品质","%d 分"%roundi(total_quality/float(maxi(1,served)))],["厨艺经验","+%d"%(xp-start_xp)]]
 		for i in 3:
 			var x=112+354*i
 			g.box(x,234,335,142,"492c40",24)
 			g.t(x,278,335,stats[i][0],19)
 			g.t(x,338,335,stats[i][1],34,s.MINT)
-		g.t(100,432,1080,"营业 %s    送出 %d 份    离开 %d 人    最佳品质 %d    累计收入 %s"%[stamp(duration(day)),served,lost,best_dish,money(cash())],21)
+		var chen=s.book.get_value("chen","summary",[])
+		var early=chen.size()>6 and chen[0]==day and chen[6]
+		var when="提前收摊" if early else "营业 "+stamp(duration(day))
+		g.t(100,432,1080,"%s    亲手送出 %d 份    离开 %d 人    最佳品质 %d    累计收入 %s"%[when,served,lost,best_dish,money(cash())],21)
 		g.t(100,491,1080,"满配且品质达到 %d 分   %d 份     ·     已掌握 %d / 12     今晚新学 %d 项"%[target(),daily_hits,found.size(),fresh.size()],18,s.GOLD)
 		g.t(100,528,1080,"今晚挑战成功 %d 次    ·    名厨徽章 %d / 4    ·    历史满配最高 %d 分"%[career.wins,career.tokens.size(),s.book.get_value("study","best",0)],17,s.MINT)
 	elif panel==1:
@@ -892,6 +913,9 @@ func taste(id,b):
 		if issue.ends_with("过量"):text=issue+"，太咸了！"
 		if issue.ends_with("太少"):text=issue+("，味道好淡。" if k==5 else "，颜色太浅。")
 		tip=b.why
+	elif g.seasoning.oil_issue()!="":
+		text="油有点少，吃着发干。" if g.seasoning.oil_level()<0 else "油放多了，吃起来有点腻。"
+		tip="按住 Z 倒油，绿区松开"
 	elif not g.seasoning.technique(id):
 		text="我想要"+g.seasoning.profile(id)[0]+"的，下次试试？"
 		tip=b.why

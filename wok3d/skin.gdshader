@@ -1,17 +1,15 @@
 shader_type spatial;
 uniform bool hand=false;
-varying vec3 local;
-void vertex(){local=VERTEX;}
+uniform vec3 base_skin=vec3(.83,.377,.238);
 void fragment(){
- float blush=hand? smoothstep(.12,.33,abs(local.z))*.62+smoothstep(.16,.39,-local.x)*.27 :0.;
- float crease=hand ? 1.-smoothstep(.15,.30,length(local.yz)) : 0.;
- float palm=hand ? (1.-smoothstep(.24,.48,local.x))*smoothstep(.29,.45,local.y) : 0.;
- ALBEDO=mix(vec3(.83,.377,.238),vec3(.84,.214,.153),blush);
- ALBEDO*=1.-.24*crease+.045*palm;
- float ridge=hand?smoothstep(.31,.42,local.y)*smoothstep(-.38,.0,-local.x):0.;
- ALBEDO=mix(ALBEDO,vec3(.97,.36,.23),ridge*.25);
- ROUGHNESS=.64;
- SPECULAR=.13;
+ float blush=hand?COLOR.r:0.;
+ float nail=hand?smoothstep(.55,.95,COLOR.g):0.;
+ float edge=pow(1.-max(0.,dot(NORMAL,VIEW)),3.);
+ ALBEDO=mix(base_skin,base_skin*vec3(1.,.71,.73),blush*.62);
+ ALBEDO=mix(ALBEDO,vec3(1.,.54,.415),nail*.62);
+ ALBEDO+=vec3(.033,.014,.006)*edge;
+ ROUGHNESS=.71-.21*nail;
+ SPECULAR=.12+.1*nail;
 }
 void light(){
  float d=dot(NORMAL,LIGHT);

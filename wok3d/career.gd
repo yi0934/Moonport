@@ -63,7 +63,11 @@ func launch():
 	stock=draft.duplicate()
 	s.book.set_value("study","stock",stock.duplicate())
 	s.book.set_value("study","relaxed",relaxed)
-	s.save()
+	if s.book.get_value("shop","day",1)==0:s.book.set_value("shop","day",1)
+	if not s.save():
+		if l.day==0:s.book.set_value("shop","day",0)
+		wait_note="暂时无法保存，请检查磁盘空间后再试"
+		return
 	wins=0
 	l.open()
 func source(k):
@@ -92,7 +96,8 @@ func featured(d):
 func stock_view():
 	g.box(0,0,1280,720,"170e1df5",0)
 	g.box(75,67,1130,580,"332031",32)
-	g.t(107,126,450,"第 %d 天    /    开摊备货"%tomorrow,29,s.GOLD)
+	var new_story=s.book.get_value("shop","day",1)==0
+	g.t(107,126,485,"第 0 天    /    跟师傅备货" if new_story else "第 %d 天    /    开摊备货"%tomorrow,29,s.GOLD)
 	g.t(620,125,540,"配菜位   %d / %d     ·     营业 %s"%[draft.size(),capacity(),l.stamp(l.duration(tomorrow))],22,s.MINT)
 	g.t(100,174,1080,"米饭、面条、鸡蛋和调料常备   ·   点击或按 1–7 选配菜，客人只点今天备的菜",18)
 	for k in 7:
@@ -125,7 +130,7 @@ func stock_view():
 		g.box(334,553,502,60,"136457" if relaxed else "523245",18)
 		g.t(334,591,502,"Tab   轻松营业中   ·   点击恢复标准" if relaxed else "Tab   切换轻松营业   ·   单配菜、无急单",18,s.CREAM)
 	g.box(858,553,308,60,"be4c29",18)
-	g.t(858,592,308,"Enter    开摊",23)
+	g.t(858,592,308,"Enter    开始第一夜" if new_story else "Enter    开摊",23)
 func choices():
 	var food=[]
 	for k in [1,2,4]:

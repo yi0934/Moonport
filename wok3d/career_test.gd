@@ -10,7 +10,7 @@ func run():
 	s.persist=false
 	s.book.clear()
 	l.random.seed=451
-	g.key_down(KEY_2)
+	s.board(true)
 	assert(s.screen=="stock" and c.draft==[0,3])
 	mouse(c.rect(1).get_center(),true)
 	assert(not 1 in c.draft)
@@ -62,7 +62,7 @@ func run():
 		s.menu()
 		s.book.clear()
 		assert(s.book.parse(disk)==OK)
-		g.key_down(KEY_2)
+		s.board(true)
 		assert(l.closed and c.picked_name==learned)
 		l.advance()
 		assert(s.screen=="stock" and 2 in c.known)
