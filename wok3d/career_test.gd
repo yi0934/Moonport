@@ -11,23 +11,9 @@ func run():
 	s.book.clear()
 	l.random.seed=451
 	s.board(true)
-	assert(s.screen=="stock" and c.draft==[0,3])
-	mouse(c.rect(1).get_center(),true)
-	assert(not 1 in c.draft)
-	c.toggle(0)
-	c.toggle(3)
-	c.launch()
-	assert(s.screen=="stock")
-	c.toggle(0)
-	c.launch()
-	assert(l.remaining==130. and c.stock==[0])
-	for k in [4,5,6,7,12,13]:
-		assert(not g.vessels[g.pantry.vessel(k)].visible)
-		g.pantry.pick=k
-		g.pantry.drop()
-		assert(g.jobs.is_empty())
-	print("PASS cannot launch empty or drag unstocked food")
-	for day in range(1,11):
+	assert(s.screen=="" and l.remaining==130. and c.stock==[0,3])
+	assert(l.guests[0].id==6)
+	for day in range(1,22):
 		assert(day==l.day)
 		for i in 40:
 			for a in l.guests:
@@ -42,38 +28,68 @@ func run():
 				if ticket.style==7:assert(1 in sides)
 				if ticket.style==8:assert(2 in sides or 4 in sides)
 				if ticket.style==9:assert(ticket.dish[2])
-				if ticket.style==10:assert(not ticket.dish[2] and ticket.dish[1].contains("蛋"))
+				if ticket.style==10:assert(not ticket.dish[2])
 			var a=l.guests.front()
 			l.guests.erase(a)
 			l.arrive(a.seat)
 		l.tick(190.)
 		assert(l.closed)
-		l.advance()
-		assert(l.closed and l.panel==1)
-		if day==1:
-			l.closed_key(KEY_R)
-			assert(c.choices()[0][0]==12)
-		var branch=[0,1,2,0,0,1,2,1,2,0][day-1]
-		l.pick(branch)
-		var learned=c.picked_name
-		l.pick((branch+1)%3)
-		assert(c.picked_name==learned)
+		assert(c.can_study()==(day%3==0))
+		if day%3==0:
+			l.advance()
+			assert(l.closed and l.panel==1)
+			if day==3:
+				l.closed_key(KEY_R)
+				assert(c.choices()[0][0]==12)
+			var branch=[0,1,2,0,0,0,1][int(day/3.)-1]
+			l.pick(branch)
+			assert(l.picked==branch and not c.can_study())
+			var learned=c.picked_name
+			l.pick((branch+1)%3)
+			assert(c.picked_name==learned)
+		else:
+			l.closed_key(KEY_TAB)
+			assert(l.shop_view.cursor==0)
+			l.closed_key(KEY_S)
+			assert(l.panel==2)
+			l.closed_key(KEY_LEFT)
+			assert(l.shop_view.chosen==8)
+			l.closed_click(l.shop_view.close_rect().get_center())
+			assert(l.panel==0)
+			l.pick(0)
+			assert(l.picked<0 and c.picked_name=="")
 		var disk=s.book.encode_to_text()
+		var previous=c.picked_name
 		s.menu()
 		s.book.clear()
 		assert(s.book.parse(disk)==OK)
 		s.board(true)
-		assert(l.closed and c.picked_name==learned)
+		assert(l.closed and c.picked_name==previous and not c.can_study())
+		var v=l.shop_view
+		v.open_prop(0)
+		if day==1:
+			mouse(v.side_rect(1).get_center(),true)
+			assert(not 1 in c.draft)
+			c.toggle(3)
+			assert(not c.toggle(0) and c.draft==[0])
+		if day==3:c.toggle(2)
+		if day==12:c.toggle(1)
+		if day==15:c.toggle(4)
+		v.back()
 		l.advance()
-		assert(s.screen=="stock" and 2 in c.known)
-		if day==1:c.toggle(2)
-		if day==4:c.toggle(1)
-		if day==5:c.toggle(4)
-		c.launch()
-		if day>=7:assert(0 in l.perks and 4 in l.perks and c.known.has(2))
-		if day==10:assert(c.boost(20))
+		assert(s.screen=="" and not l.closed and l.day==day+1)
+		if day==1:
+			assert(c.stock==[0])
+			for k in [4,5,6,7,12,13]:
+				assert(not g.vessels[g.pantry.vessel(k)].visible)
+				g.pantry.pick=k
+				g.pantry.drop()
+				assert(g.jobs.is_empty())
+		if day>=3:assert(c.known.has(2) and 2 in c.stock)
+		if day>=9:assert(0 in l.perks and 4 in l.perks)
+		if day==18:assert(c.boost(20))
 		await process_frame
-	print("PASS 10 days, 400 arrivals, save and resume, research directions, post-week retention")
+	print("PASS 21 days, 840 arrivals, save and resume, study every third night")
 	for v in 8:
 		l.clear_pan()
 		var n=1+int(v/2.)
@@ -87,7 +103,7 @@ func run():
 		g.noodles=ticket.dish[2]
 		g.selected[ticket.dish[3][0]]=true
 		var p=g.seasoning.profile(id)
-		g.entered={4:1.,5:2.,6:3.}
+		g.entered={1:0.,4:1.,5:2.,6:3.,7:4.}
 		g.seasoning.doses={5:p[1],6:p[2]}
 		g.phase="plate"
 		g.heat=[210,220,250,250,250,180,175,250][v]

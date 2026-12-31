@@ -21,7 +21,7 @@ func run():
 			if style==7:assert(1 in card[3])
 			if style==8:assert(2 in card[3] or 4 in card[3])
 			if style==6:assert(0 in card[3] or 3 in card[3])
-			if style==10:assert(not card[2] and card[1].contains("蛋"))
+			if style==10:assert(not card[2] and line.recipe(id).contains("鸡蛋"))
 	print("PASS 600 rerolls, no impossible ingredients")
 	line.tick(182.)
 	line.buy(5)

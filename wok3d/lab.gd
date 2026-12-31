@@ -47,8 +47,12 @@ func level():
 func adjust_fire(direction):
 	burner=clampi(burner+direction,0,4)
 	boost=false
+func auxiliary_heat():
+	return chef.gear(service.line.DOUBLE_BURNER) and heat<TEMPS[level()]
+func adjust_heat(dt):
+	heat=move_toward(heat,TEMPS[level()],dt*(69. if auxiliary_heat() else 46.))
 func fire_text():
-	return "火力 %d 档  →  %d°C"%[level()+1,TEMPS[level()]]
+	return ("双灶" if chef.gear(service.line.DOUBLE_BURNER) else "火力")+" %d 档  →  %d°C"%[level()+1,TEMPS[level()]]
 var heat=190.
 var hot=false
 var wet=66.
@@ -227,7 +231,7 @@ func _ready():
 	service.line.street=preload("res://street.gd").new(self)
 	$HUD/Panel.draw.connect(hud)
 	reset()
-	if not sandbox:service.mentor.warm_stage()
+	if not sandbox:service.home.begin(service)
 func say(t):
 	timeout=1.1
 	note=t
@@ -602,16 +606,30 @@ func _input(e):
 			add_child(frame_meter)
 		else:frame_meter.visible=not frame_meter.visible
 		return
-	if service.screen=="stock":
-		service.line.career.input(e)
-		if e is InputEventMouseButton or e is InputEventKey:$HUD/Panel.queue_redraw()
+	if service.line.shop_view.practicing:
+		var leave=e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE
+		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			leave=Rect2(20,14,277,69).has_point(e.position)
+		if leave:
+			service.line.shop_view.end_practice()
+			$HUD/Panel.queue_redraw()
+			return
+	if service.screen in ["home","load"]:
+		if e is InputEventMouseMotion:service.home.motion(service,e.position)
+		elif e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			service.home.click(service,e.position)
+		elif e is InputEventKey and e.pressed and not e.echo:
+			service.home.key(service,e.physical_keycode if e.physical_keycode else e.keycode)
+		$HUD/Panel.queue_redraw()
 		return
 	if pantry.ready() and not after_hours() and e is InputEventKey and not e.echo:
 		var code=e.physical_keycode if e.physical_keycode else e.keycode
 		if pantry.shortcut(code,e.pressed):return
 	if after_hours():
-		if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
-			service.line.closed_click(e.position)
+		if e is InputEventMouseMotion:service.line.shop_view.motion(e.position)
+		elif e is InputEventMouseButton and e.pressed:
+			if e.button_index==MOUSE_BUTTON_LEFT:service.line.closed_click(e.position)
+			elif e.button_index==MOUSE_BUTTON_RIGHT:service.line.shop_view.close_detail()
 		elif e is InputEventKey and e.pressed and not e.echo:key_down(e.keycode)
 		return
 	if e is InputEventMouse:
@@ -690,14 +708,14 @@ func physics(dt):
 		left=Vector2.ZERO
 		right=Vector2.ZERO
 		hot=false
-		if phase=="prep":heat=move_toward(heat,TEMPS[level()],dt*46.)
+		if phase=="prep":adjust_heat(dt)
 	else:
 		prep_tick(dt)
 		if active>=0:right=Vector2.ZERO
 		if mouse_cook.charging:
 			wind=minf(.72,wind+dt)
 			left.y=-minf(1.,wind*3.6)
-		heat=move_toward(heat,TEMPS[level()],dt*46)
+		adjust_heat(dt)
 		var delta=dt*(heat-100.)/118.*(.29 if launch_t>.11 else 1.)
 		heating+=delta
 		chef.tick(dt,delta)
@@ -1272,12 +1290,16 @@ func _process(dt):
 	if paths.size()<57 and chunks.size()==19:
 		var idx=paths.size()/3
 		prepare_paths(idx,chunks[idx].home)
-	if service.screen=="stock":return
+	if service.screen in ["home","load"]:
+		service.home.tick(service,minf(dt,.1))
+		audio.fry.volume_db=-80.
+		$HUD/Panel.queue_redraw()
+		return
 	if after_hours():
+		service.line.shop_view.tick(minf(dt,.1))
 		$HUD/Panel.queue_redraw()
 		return
 	dt=minf(dt,.2)
-	if after_hours():return
 	clock+=dt
 	mouse_cook.tick(dt)
 	seasoning.tick(dt)
@@ -1347,7 +1369,7 @@ func _process(dt):
 	flame.emitting=phase=="cook"
 	flame.position.y=-.18
 	flame.speed_scale=.55+.27*level()
-	flame.scale.y=.57+.22*level()+flash*1.9
+	flame.scale.y=.57+.22*level()+flash*1.9+(.22 if auxiliary_heat() else 0.)
 	vapor.position=Vector3(0,.94,0)
 	vapor.scale=Vector3.ONE*(.34 if MAIN not in entered else 1.)
 	vapor.emitting=has_food()
@@ -1391,16 +1413,14 @@ func gold_fx():
 		ui.draw_line(p,p+d*(24.-21.*u),col,3.,true)
 		ui.draw_circle(p,3.*(1.-u),Color(1,1,.76,1.-u))
 func hud():
+	if service.screen in ["home","load"]:
+		service.draw_menu()
+		return
 	if service.mentor.watching():
 		service.mentor.draw()
 		return
-	if service.screen=="stock":
-		service.line.career.stock_view()
-		if service.mentor.enabled:mascot.show(Vector2(580,106),87.,mascot.Pose.PEEK,clock)
-		return
 	if after_hours():
 		service.line.summary()
-		if service.mentor.enabled:mascot.show(Vector2(558,111),95.,mascot.Pose.NAP,clock)
 		return
 	draw_hud()
 	mouse_cook.draw()
@@ -1417,6 +1437,9 @@ func draw_hud():
 	var ui=$HUD/Panel
 	if phase=="cook":service.meter()
 	if phase=="plate":
+		if service.line.shop_view.practicing:
+			box(20,14,277,69,INK,32)
+			t(20,57,277,"Esc  回柜台",24)
 		var dish_name=("虾仁" if selected[1] else "")+("炒面" if noodles else "炒饭")
 		box(390,17,500,68,"281922ed",34)
 		t(390,60,500,"趁热上桌   ·   "+flavor+dish_name,26,GOLD)
@@ -1435,7 +1458,7 @@ func draw_hud():
 		return
 	box(20,14,390,69,INK,32)
 	mascot.show(Vector2(69,83),71.,mascot.Pose.PEEK,clock)
-	t(109,57,193,"Esc"+" 菜单",24)
+	t(109,57,193,"Esc  回柜台" if service.line.shop_view.practicing else "Esc  菜单",24)
 	t(306,56,86,"炒面" if noodles else "炒饭",20,GOLD)
 	box(1022,18,236,60,INK,29)
 	t(1022,42,236,"%.1f 秒   ·   %d°C"%[elapsed,heat],18,GOLD)

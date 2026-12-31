@@ -27,7 +27,7 @@ func run():
 	assert(line.requests[6].style!=last)
 	print("PASS frozen ticket while waiting, guest changes taste next visit")
 	g.phase="cook"
-	g.entered={1:1.,4:2.,5:3.,6:4.}
+	g.entered={1:1.,4:2.,5:3.,6:4.,7:5.}
 	g.seasoning.contact={5:33.,6:65.}
 	g.seasoning.doses={5:.45,6:.55}
 	s.strikes=5

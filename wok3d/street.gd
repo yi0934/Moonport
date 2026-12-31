@@ -52,8 +52,7 @@ func _init(game):
 			block(view,Vector3(x-.6+.6*j,1.63,-8.58),Vector3(.52,2.12,.07),["bd6954","3b7086","83608c","de925a"][posmod(i,4)])
 		block(view,Vector3(x,2.67,-8.38),Vector3(2.2,.46,.6),"773048" if i%2 else "27485b")
 		block(view,Vector3(x,2.41,-8.21),Vector3(2.14,.046,.39),"ffc684")
-		ball(view,x+1,2.02,-8,.19,.31,.19,"ff5938")
-		g.disc(view,Vector3(x+1,1.7,-8),.102,.08,"ffd47b")
+		neon(view,Vector3(x+.92,1.89,-8.13),Vector3(.042,.67,.054),"ffc681")
 		block(view,Vector3(x,0,-3),Vector3(.017,.01,11),"392d49")
 	for i in range(-8,9):
 		var x=i*2.25
@@ -256,5 +255,3 @@ func update(dt):
 		if a.opacity!=fade:
 			for mesh in a.meshes:mesh.transparency=1.-fade
 			a.opacity=fade
-
-

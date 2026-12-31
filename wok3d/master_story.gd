@@ -78,7 +78,7 @@ func clear():
 		s.waves.clear()
 		alternate=false
 func new_story():
-	# Day zero is setup. Only the player's counter arrangement carries over.
+	# Day zero is automatic setup. Only the player's counter arrangement carries over.
 	var prefs=s.home.slots[0].record
 	var arrangement=g.counter.saved()
 	if prefs:arrangement=prefs.get_value("counter","order",arrangement)
@@ -135,18 +135,38 @@ func start():
 		cut("dinner",4.4,[[0.,"陈永和","昨晚谁说让我吃口热的？可别赖账。"],[2.4,"我","放心，今天我来接单。"]])
 	else:
 		cut("four",0.,[[0.,"陈永和","今天你来挑单。要不要我再帮你守一晚？"]])
-func opening_id(i):
-	if not enabled or not l.career.managed:return -1
-	if l.day==2 and i<3:return [6,8,11][i]
-	if l.day==3 and i<2:return [6,8][i]
+# Reserve a position, not a ticket. A fresh order or a reset pan must never
+# expose the apprentice's seat to the automatic scheduler.
+func split_shift():
+	return enabled and l.career.managed and l.day in [1,2,3]
+func my_seat():
+	return l.seats-1
+func player_slot(slot):
+	return not split_shift() or slot==my_seat()
+func sync_seat():
+	if not split_shift():return
+	l.focus=my_seat()
+	var a=l.guest_at(l.focus)
+	ticket=a.token if a and not taken(a) else -1
+	g.seasoning.marked=ticket
+func hold_for_pair(slot):
+	# The two diners approach together after Xiao Man leaves. Wait to give
+	# them seats until the player has chosen which bowl to cook.
+	return split_shift() and l.day==2 and not pair and slot>=my_seat()-1
+func opening_id(i,slot):
+	if not split_shift():return -1
+	if i==0:return 6
+	if l.day==3:
+		if slot==my_seat() and not l.requests.has(17):return 17
+		if i==1:return 8
 	return -1
-func adapt(id,i):
-	if not enabled or not l.career.managed:return
+func adapt(id,duo):
+	if not split_shift():return
 	var b=l.requests[id]
-	if l.day==2 and i in [1,2]:
+	if duo:
 		var side=0 if 0 in l.career.stock else l.career.stock[0]
 		b.dish[1]=g.NAMES[side]+"炒面";b.dish[2]=true;b.dish[3]=[side]
-		b.style=1 if id==8 else 0
+		b.style=1 if duo==1 else 0
 	if l.day==3 and id==17 and b.kind==1:
 		b.style=0;b.trial=0
 func stop_lesson():
@@ -201,8 +221,13 @@ func close_cut():
 			[7.9,"小满","咦，那只小猫举爪子了。她也要点单吗？"],
 			[10.3,"陈永和","她是咱家的吉祥物。举了爪，咱就开张喽！"]])
 	elif old in ["first","return","dinner"]:
-		mark(l.guest_at(0))
-		hint("一号灶归你。点客人，按 T 跟我学这单。",6.)
+		if old=="first" and keep_previous and not s.save():
+			s.menu()
+			s.screen="load"
+			s.home.message="无法保存新进度，已返回存档页。请检查磁盘空间。"
+			return
+		sync_seat()
+		hint("最右边归你，其他的我来。按 T 看示范。",6.)
 	elif old=="lesson" and preview_after=="judge":
 		preview_after="";judge();elapsed=4.5
 	elif old=="plates":promise()
@@ -230,11 +255,6 @@ func close_night():
 		if stage:stage.hide()
 func promise():
 	cut("promise",9.4,[[0.,"我","师傅，您怎么现在才吃？饭都凉了。"],[3.2,"我","明天我多接一张，您趁热吃。"],[5.96,"陈永和","明天有个人来，我可不敢替你答应。"]])
-func summary():
-	var data=s.book.get_value("chen","summary",[])
-	if data.size()<6 or data[0]!=l.day or l.panel!=0:return
-	var avg=roundi(float(data[4])/maxi(1,data[1]))
-	g.t(100,466,1080,"陈师傅  %d 单  ·  均分 %d  ·  金心 %d 次     营收 %s    备料与工钱 %s    入账 %s"%[data[1],avg,data[5],l.money(data[2]),l.money(data[2]-data[3]),l.money(data[3])],16,TEA)
 func hint(words,seconds=3.):
 	notes=words;note_end=g.clock+seconds
 func available(a):
@@ -242,7 +262,7 @@ func available(a):
 func taken(a):
 	return running and a and a.get("chen",false)
 func mark(a):
-	if not a or taken(a):return
+	if not a or taken(a) or not player_slot(a.seat):return
 	g.seasoning.marked=a.token
 	l.focus=a.seat
 	ticket=a.token
@@ -250,8 +270,9 @@ func lookup(token):
 	for a in l.guests:
 		if a.token==token:return a
 	return null
-func assign(a):
+func assign(a,requested=false):
 	if not available(a):return false
+	if split_shift() and player_slot(a.seat) and not requested:return false
 	var slot=-1
 	for j in 3:
 		var candidate=1+posmod(next_hob-1+j,3)
@@ -265,7 +286,7 @@ func assign(a):
 	if ticket==a.token:ticket=-1
 	if g.seasoning.marked==a.token:g.seasoning.marked=-1
 	due=ai.time+([0.,20.,17.,17.,27.][day])
-	if not orders and day!=2:due=ai.time+8.75
+	if not orders and day!=2 and ai.pans.filter(func(p):return not p.job.is_empty()).size()==1:due=ai.time+8.75
 	return true
 func collect():
 	while not ai.finished.is_empty():
@@ -274,10 +295,10 @@ func collect():
 		if not a or not taken(a):continue
 		var pay=roundi(dish.job.price*(53.+dish.score*.55))
 		var share=roundi(pay*.25)
-		if day==2 and a.token in [1,2]:
+		if a.get("duo",0):
 			var meal=dish.job.duplicate(true)
-			meal.merge({"soy":dish.doses[1],"char":dish.char,"p":dish.p,"onion":dish.added.has(2),"owner":"师傅","words":"嗯，香得很，还吃得出菜味。" if a.token==1 else "就这口酱香，给我留一双筷子。"},true)
-			plates[a.token]=meal
+			meal.merge({"soy":dish.doses[1],"char":dish.char,"p":dish.p,"onion":dish.added.has(2),"owner":"师傅","words":"嗯，香得很，还吃得出菜味。" if a.duo==1 else "就这口酱香，给我留一双筷子。"},true)
+			plates[a.duo]=meal
 		gross+=pay;net+=share;orders+=1;quality+=dish.score
 		s.book.set_value("shop","cash_cents",l.cash()+share)
 		l.street.leave(a,true,true)
@@ -308,15 +329,15 @@ func on_plate(a,b):
 	if not running:return
 	last_meal=preload("res://dish_visuals.gd").player(g)
 	var msg=""
-	if day==2 and a.token in [1,2] and g.noodles:
+	if a.get("duo",0) and g.noodles:
 		var review=b.feedback
 		if b.why.contains("酱油过量"):review="今天酱香盖过菜味啦。"
 		elif b.pct==100 and b.dish.score>=70 and a.id==8:review="下回我还点清鲜的，吃完还能闻出花香。"
-		plates[a.token]=last_meal.duplicate(true)
-		plates[a.token].merge({"owner":"你","words":review})
+		plates[a.duo]=last_meal.duplicate(true)
+		plates[a.duo].merge({"owner":"你","words":review})
 	if a.id==6:
 		var salt=b.why.contains("盐过量")
-		var good=not b.dish.raw and b.pct>=90 and b.dish.score>=60 and g.char_level<12.
+		var good=not b.dish.raw and b.pct>=90 and l.missing_base(a.id).is_empty() and b.dish.score>=60 and g.char_level<12.
 		if salt:msg="陈伯，给我一杯水。大杯的。"
 		elif good:
 			msg="咦，这勺底下也有蛋！" if a.token==0 else "还想再来一勺！"
@@ -342,7 +363,7 @@ func decide(which):
 		var guest=lookup(retry_token)
 		close_cut()
 		if not guest:return
-		if which==2 and not assign(guest):
+		if which==2 and not assign(guest,true):
 			hint("师傅正忙，可以先送餐或再炒一次。")
 			return
 		retried.append(retry_token)
@@ -353,21 +374,23 @@ func decide(which):
 			if which==1:mark(guest)
 			elif guest.id==17:vip_state="teacher"
 	elif old=="judge":
-		var a=l.guest_at(2)
+		var a=l.guest_at(my_seat())
 		if which==1:
 			demonstrate(a,true)
 			return
 		close_cut()
 		if which==0:
 			mark(a);vip_state="mine";hint("盐前翻底三铲，全程稳住锅。")
-		elif assign(a):
+		elif assign(a,true):
 			vip_state="teacher";hint("永和，你这铲子还是喜欢往左拐。")
-		else:vip_state="pass"
+		else:
+			vip_state="mine";mark(a);hint("我的灶还没空，这张先给你留着。")
 	elif old=="pair":
 		close_cut()
-		mark(l.guest_at(1+which))
-		assign(l.guest_at(2-which))
-		hint("两盘面，一盘清鲜，一盘家常。",4.)
+		l.arrive(my_seat(),1+which)
+		l.arrive(my_seat()-1,2-which)
+		sync_seat()
+		hint("你做右边的%s面，旁边这盘我来。"%["清鲜","家常"][which],4.)
 	elif old=="four":
 		close_cut()
 		if which==1:
@@ -375,7 +398,7 @@ func decide(which):
 			if stage:stage.hide()
 	elif old=="help":
 		close_cut()
-		if which==0 and assign(lookup(ticket)):hint("这张我来。你接下一张吧。")
+		if which==0 and assign(lookup(ticket),true):hint("这张我来。你接下一张吧。")
 		elif which==0:hint("我的灶还没空，先等一会。")
 	elif old=="early":
 		close_cut()
@@ -425,32 +448,37 @@ func tick(dt):
 		recap=false
 		cut("medal",8.85,[[0.,"退休校长","你爷爷炒这碗，爱把蛋留得大一点。"],[3.05,"我","那我下次改。"],[5.03,"退休校长","改什么？我都吃第二口了。"]])
 		return
-	if not lookup(ticket) and g.seasoning.customer()>=0:ticket=g.seasoning.marked
-	if day==2 and not pair and available(l.guest_at(1)) and available(l.guest_at(2)) and l.guest_at(1).token==1 and l.guest_at(2).token==2:
-		if free and (l.served>0 or ai.time>43.):
-			pair=true
-			cut("pair",0.,[[0.,"花店小桃","炒面清爽点，吃完还得闻得出花香。"],[2.54,"报亭爷爷","我也来一盘，照老样子。"],[4.56,"陈永和","你挑一张，另一张我来。"]])
-			return
-	if day==3 and not invited and free and available(l.guest_at(2)) and l.guest_at(2).id==17 and (l.served>0 or ai.time>43.):
+	if split_shift():sync_seat()
+	elif not lookup(ticket) and g.seasoning.customer()>=0:ticket=g.seasoning.marked
+	var mine=l.guest_at(my_seat())
+	if day==2 and not pair and not mine and not l.paid and l.remaining>l.closing_buffer():
+		pair=true
+		cut("pair",0.,[[0.,"花店小桃","炒面清爽点，吃完还得闻得出花香。"],[2.54,"报亭爷爷","我也来一盘，照老样子。"],[4.56,"陈永和","挑一盘吧。你那位坐最右边。"]])
+		return
+	if day==3 and not invited and free and available(mine) and mine.id==17:
 		invited=true
 		judge()
 		return
-	if vip_state=="pass" and assign(l.guest_at(2)):vip_state="teacher"
-	if ai.time>=due and l.remaining>=23.:
+	if l.remaining>=23.:
 		var best=null
 		for a in l.guests:
+			if split_shift() and player_slot(a.seat):continue
 			if not available(a) or a.token==g.seasoning.marked or a.token==ticket or l.career.kind(a.id):continue
-			if day==2 and not pair and a.token in [1,2] and ai.time<64.:continue
-			if not best or a.left<best.left:best=a
+			if a.get("duo",0):
+				best=a
+				break
+			if ai.time>=due and (not best or a.left<best.left):best=a
 		if best:assign(best)
 	if stage:stage.render(ai,dt,false)
 	else:ai.events.clear()
 	if g.phase=="cook":
 		var text=""
 		if g.char_level>6.:text="快翻底，再把火往下收一档。"
+		elif g.MAIN in g.entered and not g.pending(g.EGG1) and not g.pending(g.EGG2):text="别忘了鸡蛋，按 X 打一颗。"
 		elif g.MAIN in g.entered and s.strikes<2 and g.progress>15.:text="铲子往底下钻。对，掀起来。"
 		elif g.progress>45 and not g.pending(5):text="盐罐按住 Q，瞄着绿区松。"
 		elif g.progress>71 and not g.pending(6):text="还差酱油，按住 E 再松开。"
+		elif g.progress>=72 and not g.pending(g.ONION):text="收尾撒葱，按 C，翻匀就起锅。"
 		elif g.gold_count>0 and not tried:
 			text="哟，有点你爷爷的意思了。";tried=true
 		if text!="" and text!=last_state and note_end<=g.clock:
@@ -487,6 +515,9 @@ func input(e):
 		return true
 	if p.y<195 and p.x>177 and p.x<1107:
 		var a=l.guest_at(l.slot_at(p.x))
+		if a and not player_slot(a.seat) and not taken(a):
+			hint("这桌我来，你看最右边那位。")
+			return true
 		if taken(a):
 			if g.phase=="prep" and g.active<0 and g.jobs.is_empty() and g.mouse_cook.dragging<0:demonstrate(a)
 			else:hint("师傅正在炒这份。空锅时点这位客人可看全程。")
@@ -497,15 +528,13 @@ func input(e):
 				invited=true;judge()
 			else:hint("校长等你空锅再来。")
 			return true
-		if day==2 and not pair and a.token in [1,2] and g.phase=="prep" and available(l.guest_at(1)) and available(l.guest_at(2)):
-			pair=true;mark(a);assign(l.guest_at(3-a.seat));return true
 		mark(a)
 	if g.phase!="prep" or g.mouse_cook.dragging>=0 or g.active>=0 or not g.jobs.is_empty():return false
 	if key==KEY_T or Rect2(9,427,200,125).has_point(p):
 		var selected=lookup(g.seasoning.marked)
 		if not selected:selected=lookup(ticket)
 		if not selected:selected=l.guest_at(l.focus)
-		if not selected and l.guests.size():selected=l.guests[0]
+		if not selected and not split_shift() and l.guests.size():selected=l.guests[0]
 		demonstrate(selected)
 		return true
 	if key==KEY_H or Rect2(9,555,97,46).has_point(p):
@@ -555,10 +584,14 @@ func draw():
 		return
 	if l.closed:return
 	for a in l.guests:
-		if not taken(a) or a.time<a.walk+.26:continue
+		if a.time<a.walk+.26 or (not split_shift() and not taken(a)):continue
+		var mine=not taken(a) and player_slot(a.seat)
 		var xx=182+a.seat*l.stride()
-		g.box(xx,67,96,29,"10645c",11)
-		g.t(xx,87,96,"师傅 · %d 灶"%(a.hob+1),14)
+		var label="你掌勺" if mine else "陈师傅"
+		if taken(a):label="师傅 · %d 灶"%(a.hob+1)
+		var w=82 if l.seats==4 else 96
+		g.box(xx,67,w,29,"b94720" if mine else "10645c",11)
+		g.t(xx,87,w,label,14)
 	if g.phase=="plate":
 		g.mascot.at_stove(g.clock)
 		return

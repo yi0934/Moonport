@@ -1,6 +1,7 @@
 extends SceneTree
 func _initialize():call_deferred("run")
 func snap(tag):
+	if DisplayServer.get_name()=="headless":return
 	await process_frame
 	await process_frame
 	await RenderingServer.frame_post_draw
@@ -31,10 +32,13 @@ func run():
 	var click=InputEventMouseButton.new()
 	click.button_index=MOUSE_BUTTON_LEFT
 	click.pressed=true
-	click.position=Vector2(975,606)
+	click.position=line.shop_view.NEXT.get_center()
 	g._input(click)
 	assert(line.panel==1)
-	click.position=Vector2(215,273)
+	click.position=Vector2(302,433)
+	g._input(click)
+	assert(line.picked<0)
+	click.position=line.shop_view.confirm_rect().get_center()
 	g._input(click)
 	assert(line.picked>=0)
 	g.key_down(KEY_SPACE)

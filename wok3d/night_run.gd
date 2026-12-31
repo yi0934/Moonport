@@ -18,7 +18,6 @@ var last_mode=""
 var aim=0
 var vip=0
 var trial=-1
-var prep_time=0
 var delayed=[]
 var style=0
 var pour=-1
@@ -43,15 +42,9 @@ func start():
 	for i in 24:
 		g._process(1./steps)
 		if not fast:await process_frame
-	key(KEY_B)
-	for i in 46:
-		if i==8:mouse(Vector2(260,238))
-		if i in range(9,24):move(Vector2(260,238).lerp(Vector2(744,347),(i-8)/15.),0)
-		if i==24:mouse(Vector2(744,347),1,false)
-		g._process(1./steps)
-		if not fast:await process_frame
-	key(KEY_ENTER)
-	key(KEY_2)
+	# Exercise the managed daily loop without story cutscenes or disk saves.
+	g.service.home.ready_menu(g.service)
+	g.service.board(true)
 	for n in 29000:
 		frame+=1
 		run_input()
@@ -106,7 +99,7 @@ func pick_guest():
 	requests=[10]
 	for side in [2,4]:
 		if side in dish[3]:requests.append(side+3)
-	if dish[1].contains("蛋"):requests.append(11)
+	requests.append(11)
 	requests.append(9 if dish[2] else 8)
 	for side in [5,6]:
 		if side in dish[3]:delayed.append([side+7,12])
@@ -118,19 +111,6 @@ func pick_guest():
 	drag_t=0
 	beat=0
 func run_input():
-	if g.service.screen=="stock":
-		prep_time+=1
-		var d=line.career.tomorrow
-		if prep_time==24 and d==2:mouse(line.career.rect(1).get_center())
-		if prep_time==24 and d==4:mouse(line.career.rect(2).get_center())
-		if prep_time==24 and d==6:
-			mouse(line.career.rect(0).get_center())
-			mouse(line.career.rect(4).get_center())
-		if prep_time==74:
-			mouse(Vector2(1012,585))
-			print("OPEN ",frame," day=",d," stock=",line.career.stock)
-			prep_time=0
-		return
 	var mode="night" if line.closed else ("paid" if line.paid else g.phase)
 	if mode!=last_mode:
 		phase_time=0.
@@ -147,21 +127,35 @@ func run_input():
 	var f=roundi(phase_time*steps)
 	if line.closed:
 		match f:
-			65:mouse(Vector2(522,174))
+			65:
+				if line.career.can_study():mouse(Vector2(286,425))
+			88:
+				if line.career.can_study():mouse(line.shop_view.side_rect(7).get_center())
 			105:
-				mouse(Vector2(273+354*[0,1,0,2,0,1,2][line.day-1],330))
-				print("STUDY ",line.day," ",line.career.picked_name)
-			140:mouse(Vector2(779,174))
+				if line.career.can_study():
+					mouse(line.shop_view.confirm_rect().get_center())
+					print("STUDY ",line.day," ",line.career.picked_name)
+			120:
+				if line.panel==4:
+					mouse(line.shop_view.side_rect(1 if line.day==3 else 2).get_center())
+					mouse(line.shop_view.DONE.get_center())
+			140:mouse(Vector2(1190,421))
 			180:
 				for i in [0,4,1,7,2,3]:
 					if i not in line.gear and line.level()>=line.SHOP[i][3] and line.wallet()>=line.SHOP[i][2]*100:
 						mouse(line.shop_rect(i).get_center())
+						mouse(line.shop_view.confirm_rect().get_center())
 						print("BUY ",line.day," ",line.SHOP[i][0]," balance=",line.wallet())
 						break
-			215:mouse(Vector2(994,174))
+			209:
+				if line.panel==2:key(KEY_ESCAPE)
+			215:mouse(Vector2(971,482))
+			265:key(KEY_ESCAPE)
 			282:
 				if line.day==7:finishing=true
-				else:mouse(Vector2(995,611))
+				else:
+					mouse(line.shop_view.NEXT.get_center())
+					print("OPEN ",frame," day=",line.day," stock=",line.career.stock)
 		return
 	if mode=="paid":
 		if f==34:
@@ -226,7 +220,7 @@ func run_input():
 			drag_t=0
 		elif not g.pending(g.SALT) and g.progress>=([24,14,28,18,32,39,17,11][trial] if trial>=0 else p[3]+3):pour=0
 		elif not g.pending(g.SOY) and g.progress>=([48,35,46,37,61,51,35,42][trial] if trial>=0 else p[5]+1):pour=1
-		elif (style==5 or aim==5) and not g.pending(g.ONION) and g.progress>=70:
+		elif not g.pending(g.ONION) and g.progress>=70:
 			requests=[2]
 			drag_t=0
 		if pour>=0:
@@ -235,6 +229,13 @@ func run_input():
 	if not requests.is_empty():
 		if drag_t==0 and g.close_cam>.032:return
 		var k=requests[0]
+		if k==10:
+			# Pour the same measured dose as a player using the Z gauge.
+			if g.seasoning.holding!=10:key(KEY_Z)
+			elif g.seasoning.amount>=g.seasoning.OIL_TARGET:
+				key(KEY_Z,false)
+				if g.pending(g.OIL):requests.pop_front()
+			return
 		var pos=g.cam.unproject_position(g.storage[g.station_id(k)].origin)
 		if drag_t==0:mouse(pos)
 		if drag_t<=9:move(pos.lerp(center,drag_t/9.),0)

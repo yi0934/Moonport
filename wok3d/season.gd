@@ -122,6 +122,27 @@ func factor(id,issues):
 		issues.append(profile(id)[7])
 		value-=.20
 	return value
+func draw_base(id):
+	var line=g.service.line
+	var main=("面" if g.noodles else "饭") if g.pending(g.MAIN) else "主食"
+	if id>=0:main="面" if line.order_for(id)[2] else "饭"
+	var names=["蛋",main,"盐","酱油","葱"]
+	var keys=["X","F/G" if main=="主食" else ("G" if main=="面" else "F"),"Q","E","C"]
+	var count=0
+	var items=[g.EGG1,g.MAIN,g.SALT,g.SOY,g.ONION]
+	g.box(10,299,197,83,"261927f0",15)
+	for i in items.size():
+		var k=items[i]
+		var x=16+i*37
+		var done=line.has_base(k,id)
+		var wrong=k==g.MAIN and k in g.entered and not done
+		if done:count+=1
+		var color="156353" if done else ("a33923" if wrong else ("88532e" if g.pending(k) else "4c3242"))
+		g.box(x,326,34,48,color,9)
+		g.t(x,345,34,names[i],14)
+		g.t(x,365,34,"已放" if done else ("不符" if wrong else keys[i]),12,"96ffe0" if done else "ffd681")
+	g.t(10,318,197,"每单必备     %d / 5"%count,15,"87efc3" if count==5 else "ffda90")
+
 func draw():
 	if not g.pantry.ready():return
 	var id=customer()
@@ -133,6 +154,7 @@ func draw():
 	g.box(10,top,197,96 if serving else 126,"261927ef",16)
 	g.t(10,top+20,197,title,15,"7cf5c2" if (id>=0 or demo_style>=0) and technique(id) else "ffd483")
 	if g.service.mode=="order":
+		draw_base(id)
 		var sub="熟度区间按实际入锅算"
 		var alert=false
 		if g.MAIN in g.entered:
@@ -147,6 +169,8 @@ func draw():
 			elif g.progress>76. and (not g.pending(5) or not g.pending(6)):
 				sub="还缺盐，注意用量" if not g.pending(5) else "缺酱油，颜色会浅"
 				alert=true
+			elif g.progress>=70. and not g.pending(g.ONION):
+				sub="按 C 撒葱花，翻匀收尾"
 			elif (id>=0 or demo_style>=0) and technique(id):sub="口味手法达标 · 看三段" if g.service.line.career.kind(id) else "手法达标 · 留意火候"
 		g.box(10,389,197,33,"a33923f5" if alert else "261927ed",13)
 		g.t(10,411,197,sub,15,"fff1ce" if alert else "8ceeca")

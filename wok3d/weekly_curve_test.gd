@@ -5,7 +5,6 @@ extends "res://onboarding_test.gd"
 func verify_shifts():
 	for d in range(3,11):
 		start_day(d)
-		c.launch()
 		var extra=maxi(0,15-3*(d-3))
 		check(l.closing_buffer()==extra,"closing allowance %d"%d)
 		check(l.gentle()==(d==3) and not c.relaxed,"no manual override")
@@ -34,9 +33,7 @@ func verify_shifts():
 		l.tick(180.)
 		check(s.book.get_value("shop","day")==d+1,"no duplicate closing")
 	for d in [4,5,6,7,8,12,17]:
-		start_day(d)
-		s.book.set_value("v2","gear",[4])
-		c.launch()
+		start_day(d,[4])
 		check(l.seats==4,"bench")
 		for a in l.guests:
 			check(a.left>=25.+l.patience_floor(a.id),"time for the fourth seat")

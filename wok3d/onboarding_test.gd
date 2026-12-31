@@ -10,11 +10,12 @@ func check(ok,label):
 	if not ok:
 		failed+=1
 		push_error("FAIL "+label)
-func start_day(d):
+func start_day(d,gear=[]):
 	s.menu()
 	s.book.clear()
 	s.waves.clear()
 	s.book.set_value("shop","day",d)
+	s.book.set_value("v2","gear",gear)
 	s.board(true)
 func press(k):
 	var e=InputEventKey.new()
@@ -42,7 +43,6 @@ func run():
 func verify_shifts():
 	for d in range(1,4):
 		start_day(d)
-		press(KEY_ENTER)
 		check(l.gentle() and l.remaining==[130,132,134][d-1],"opening duration")
 		check(is_equal_approx(g.seasoning.tolerance(),[.2,.18,.15][d-1]),"dose tolerance")
 		if d==1:
@@ -70,7 +70,6 @@ func verify_shifts():
 		l.tick(200.)
 		check(l.closed and not l.finishing,"empty pan closes")
 	start_day(1)
-	c.launch()
 	l.tick(125.)
 	g.phase="cook"
 	g.add_contact(g.MAIN)
@@ -88,26 +87,29 @@ func verify_shifts():
 	press(KEY_SPACE)
 	check(l.closed and s.book.get_value("shop","day")==2,"no second pan")
 	start_day(1)
-	c.launch()
 	l.tick(129.)
 	g.phase="cook"
 	g.add_contact(g.MAIN)
 	l.tick(16.1)
 	check(l.closed and l.served==0,"strict grace cap")
-	start_day(9)
+	start_day(8)
+	l.end_shift()
 	check(not c.relaxed,"standard by default")
-	mouse(c.PACE_BUTTON.get_center(),true)
+	l.shop_view.open_prop(0)
+	mouse(l.shop_view.PACE.get_center(),true)
 	press(KEY_ENTER)
+	l.advance()
 	check(l.day==9 and l.remaining==170. and l.gentle(),"existing career choice")
 	check(l.guests[0].max>=108 and not l.rush(9),"relaxed late day")
 	var vip_guest=l.guest_at(2)
 	check(c.kind(vip_guest.id)>0 and vip_guest.left>=l.remaining,"optional challenge waits until closing")
 	l.tick(200.)
 	l.pick(0)
-	l.advance()
-	check(c.relaxed and s.screen=="stock","pace saved")
+	l.shop_view.open_prop(0)
+	check(c.relaxed and l.panel==4,"pace saved")
 	press(KEY_TAB)
 	press(KEY_ENTER)
+	l.advance()
 	check(not l.gentle() and l.rush(9) and l.day==10 and l.remaining==180.,"standard restored")
 	l.tick(179.)
 	g.phase="cook"

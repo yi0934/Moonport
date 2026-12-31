@@ -121,6 +121,8 @@ func run():
 	f.contact[6]=64.
 	f.doses={5:.54,6:.44}
 	var line=s.line
+	g.entered[g.EGG1]=0.
+	g.entered[g.ONION]=g.clock
 	var b=line.bill(3)
 	assert(b.pct==100)
 	print("BASE ",b.pct," ",b.pay)

@@ -8,23 +8,21 @@ static func from_guest(line,guest):
 	var id=guest.id
 	var card=line.order_for(id)
 	var sides=card[3].duplicate()
-	var egg=card[1].contains("蛋")
-	var price=10 if card[2] else 9
-	for side in sides:price+=line.career.COST[side]
-	if egg:price+=2
+	var price=line.menu_price(id)
 	return {"token":guest.token,"id":id,"price":price,"noodle":card[2],"sides":sides,
-		"side":sides[0] if not sides.is_empty() else -1,"egg":egg,"style":line.requests[id].style,
+		"side":sides[0] if not sides.is_empty() else -1,"egg":true,"style":line.requests[id].style,
 		"trial":line.requests[id].trial,"who":line.guest_name(id),"title":line.recipe(id)}
 
 static func heat(job,p):
 	if job.get("trial",-1)==2 and p<40.:return 2
 	if job.get("trial",-1)==1 and p<27.:return 2
+	# The gold catches advance doneness too. Leave enough heat for both
+	# high catches but save the last few percent for the scallion action.
+	if job.get("trial",-1)==2 and p>=70.:return 0
+	if job.get("trial",-1)==3 and p>=71.5:return 0
 	if p>=81:return 1
 	if job.get("trial",-1)==0:return 3
 	return 3 if job.style in [2,3,8] else 2
-
-static func wants_onion(job):
-	return job.get("trial",-1)==1 or job.style==5 or job.get("id",-1)==5 or (job.egg and job.style==0)
 
 static func tosses(job):
 	if job.get("trial",-1) in [2,3]:return 3
@@ -68,7 +66,7 @@ static func plan(job):
 	var soy_at=[51,39,42,36][trial] if trial in [0,1,2,3] else taste[5]+1
 	insert(late,0,salt_at,"盐要翻匀，留意实际入锅时的熟度。")
 	insert(late,1,soy_at,"锅温过 220°C 再淋酱油。" if style==2 else "酱油沿锅边淋下去，翻匀上色。")
-	if wants_onion(job):insert(late,2,70,"七成熟后撒葱，留住葱香。")
+	insert(late,2,70,"七成熟后撒葱，留住葱香。")
 	late.sort_custom(func(a,b):return a.at<b.at)
 	return list+late
 

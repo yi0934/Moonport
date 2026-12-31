@@ -22,12 +22,12 @@ func run():
 	s.line.day=3
 	var unchanged=s.book.encode_to_text()
 	var done=0
-	for row in [[6,false,[],0,true,-1],[8,true,[0],1,false,-1],[2,true,[2,0],2,false,-1],
-			[3,false,[1],3,false,-1],[0,false,[0],4,true,-1],[5,false,[1,0],5,true,-1],
-			[7,true,[3,4],6,false,-1],[14,false,[3,1],7,false,-1],[16,true,[2,3],8,false,-1],
-			[4,true,[3],9,false,-1],[0,false,[0],10,true,-1],[25,false,[5,6],0,false,-1],
-			[17,false,[0],0,false,0],[17,false,[0],2,false,1],[12,false,[3],2,false,2],[12,false,[0],3,false,3]]:
-		var job={"id":row[0],"noodle":row[1],"sides":row[2],"style":row[3],"egg":row[4],"trial":row[5],"who":"测试","title":"示范"}
+	for row in [[6,false,[],0,-1],[8,true,[0],1,-1],[2,true,[2,0],2,-1],
+			[3,false,[1],3,-1],[0,false,[0],4,-1],[5,false,[1,0],5,-1],
+			[7,true,[3,4],6,-1],[14,false,[3,1],7,-1],[16,true,[2,3],8,-1],
+			[4,true,[3],9,-1],[0,false,[0],10,-1],[25,false,[5,6],0,-1],
+			[17,false,[0],0,0],[17,false,[0],2,1],[12,false,[3],2,2],[12,false,[0],3,3]]:
+		var job={"id":row[0],"noodle":row[1],"sides":row[2],"style":row[3],"egg":true,"trial":row[4],"who":"测试","title":"示范"}
 		var ai=Kitchen.new()
 		ai.start(2,job)
 		assert(ai.pans[2].added.is_empty() and not ai.pans[2].main)
@@ -48,7 +48,7 @@ func run():
 		assert(x.noodles==job.noodle and x.slid==3 and x.chef.evaluate().score>=70)
 		assert(x.seasoning.technique(-1))
 		assert(x.seasoning.problem(-1,5)=="" and x.seasoning.problem(-1,6)=="")
-		assert((x.EGG1 in x.entered)==job.egg and (x.ONION in x.entered)==Recipe.wants_onion(job))
+		assert(x.EGG1 in x.entered and x.ONION in x.entered and meal.added.has(11) and meal.added.has(2))
 		for i in x.SIDE_IDS.size():assert((x.SIDE_IDS[i] in x.entered)==(i in job.sides))
 		if job.trial>=0:
 			var grades=preload("res://trials.gd").check(x,job.trial,x.chef.evaluate().score)

@@ -107,7 +107,7 @@ func input(e):
 		if dragging in g.pantry.METERED and not layout_only:
 			if inside(cursor):g.seasoning.start(dragging)
 			else:g.seasoning.cancel()
-		if g.phase=="plate" and g.service.mode=="order" and cursor.y<195 and cursor.x>=177 and cursor.x<1107:
+		if g.phase=="plate" and g.service.mode=="order" and not g.service.mentor.split_shift() and cursor.y<195 and cursor.x>=177 and cursor.x<1107:
 			g.service.line.focus=g.service.line.slot_at(cursor.x)
 		if not g.pantry.ready():return
 		hover=source(cursor)
@@ -217,6 +217,7 @@ func input(e):
 		return
 	if g.service.mode=="order" and cursor.y<195 and cursor.x>=177 and cursor.x<1107:
 		var line=g.service.line
+		if g.service.mentor.split_shift():return
 		line.focus=g.service.line.slot_at(cursor.x)
 		var guest=line.guest_at(line.focus)
 		if guest:g.seasoning.marked=guest.token

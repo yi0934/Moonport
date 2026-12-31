@@ -62,7 +62,7 @@ func _init(host,job):
 	panel.draw.disconnect(game.hud)
 	panel.draw.connect(hud)
 	game._process(DT)
-	explain("看单","先看主食和配菜，再按客人的口味选火候。")
+	explain("看单","每单都要蛋、主食、盐、酱油和葱，再看客人点的配菜。")
 
 func close():
 	if not is_instance_valid(view):return
@@ -198,6 +198,13 @@ func step():
 		return
 	var goal=Recipe.toss_goal(ticket,g.SALT in g.entered,g.SOY in g.entered)
 	var needed=goal>g.gold_count and (trial==2 or trial==3)
+	# Fold scallions in between the two hot catches and the final toss.
+	# A full reach after the third catch would overcook the rice.
+	if trial==3 and g.gold_count==2 and item and item.slot==2 and g.progress>=item.at:
+		key(KEY_C);key(KEY_C,false)
+		if g.pending(g.ONION):step_id+=1
+		explain("C 撒葱","收火撒葱，最后一颠让葱花散开。")
+		return
 	if needed and g.progress>=4. and g.MAIN in g.entered:
 		if frames-toss_at>54 and g.rebound<=0.:
 			key(KEY_SPACE)

@@ -3,6 +3,7 @@ extends RefCounted
 var g
 var view
 var scene
+var skyline
 var cam
 var chen
 var head
@@ -262,14 +263,15 @@ func make_shop():
 	for y in [-.3,-.53]:
 		box(scene,Vector3(0,y,1.795),Vector3(12,.033,.06),"f0ac58")
 	# Moonport skyline behind the serving hatch
+	skyline=node(scene)
 	for i in 24:
 		var px=(i-11.5)*.76
 		var h=rng.randf_range(1.55,6.)
 		var pz=rng.randf_range(-9.,-6.6)
-		box(scene,Vector3(px,h*.5-1.6,pz),Vector3(.74,h,.84),["263255","342a53","202944"][i%3])
+		box(skyline,Vector3(px,h*.5-1.6,pz),Vector3(.74,h,.84),["263255","342a53","202944"][i%3])
 		for j in 6:
-			glow(box(scene,Vector3(px,h-1.75-j*.402,pz+.45),Vector3(rng.randf_range(.08,.67),.054,.04),["4ba6b7","a2617a","fa9e53","6e71a9"][(i+j*3)%4]),.72)
-		if i%3==0:glow(rod(scene,Vector3(px,0,pz),Vector3(px,h-.67,pz),.023,"58dbeb"))
+			glow(box(skyline,Vector3(px,h-1.75-j*.402,pz+.45),Vector3(rng.randf_range(.08,.67),.054,.04),["4ba6b7","a2617a","fa9e53","6e71a9"][(i+j*3)%4]),.72)
+		if i%3==0:glow(rod(skyline,Vector3(px,0,pz),Vector3(px,h-.67,pz),.023,"58dbeb"))
 	for z in [-3.46,-3.26]:
 		box(scene,Vector3(0,.03,z),Vector3(15,.75,.17),"552236")
 	for j in 13:
@@ -291,19 +293,21 @@ func make_shop():
 		label.font_size=64;label.pixel_size=.0036
 		label.position=Vector3(0,0,.131)
 		label.modulate=Color("ffdf90");label.outline_size=0
-	for j in 4:
-		var p=node(scene,Vector3([-3.64,-1.9,1.9,3.64][j],2.45+(.26 if j in [1,2] else 0.),-2.32))
-		rod(p,Vector3(0,.3,0),Vector3(0,1.1,0),.018,"4d2631")
-		glow(ball(p,Vector3.ZERO,Vector3(.295,.42,.295),"f24726"),.82)
-		for k in range(-3,4):ring(p,k*.098,.295*sqrt(1.-pow(k*.098/.42,2)),.009,"db371e")
-		for d in sides:g.disc(p,UP*.393*d,.163,.065,"693034")
-		glow(ball(p,-UP*.53,Vector3(.042,.13,.042),"ffa535"))
+	# Recessed work lights and a continuous strip along the serving window.
+	box(scene,Vector3(0,3.105,-2.75),Vector3(12,.119,.35),"1b3546")
+	glow(box(scene,Vector3(0,3.091,-2.565),Vector3(11.88,.023,.022),"59d9e8"),1.25)
+	for px in [-3.7,-1.9,0.,1.9,3.7]:
+		glow(box(scene,Vector3(px,3.04,-2.69),Vector3(1.48,.028,.207),"ffb451"),1.52)
+	for px in [-4.64,-2.89,2.89,4.64]:
+		glow(box(scene,Vector3(px+.057,1.80,-2.733),Vector3(.018,2.42,.036),"5cdce7"),.95)
+	glow(box(scene,Vector3(0,.41,-2.634),Vector3(13.99,.025,.026),"ffc367"),.86)
 	# Brass hooks and a stack of blue-rimmed bowls
 	for d in sides:
 		for j in 4:
 			var p=node(scene,Vector3(d*3.41,-.26+j*.08,.05))
 			g.disc(p,UP*.12,.14,.24,"f9e4b6",.35)
 			ring(p,.225,.347,.013,"1e5b68")
+
 func model():
 	chen=node(scene)
 	var asset=g.model("chen",chen)

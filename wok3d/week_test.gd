@@ -21,7 +21,7 @@ func run():
 	line.learn(dish,100)
 	dish.score=90
 	line.learn(dish,99)
-	assert(line.practice.is_empty())
+	assert(line.practice=={3:0,0:0} and line.studied_today.is_empty())
 	line.learn(dish,100)
 	line.learn(dish,100)
 	assert(line.practice[3]==1 and line.practice[0]==1 and line.found==[1,4])
@@ -45,6 +45,8 @@ func run():
 			g.noodles=true
 			g.selected[0]=true
 			g.add_contact(g.MAIN)
+			g.entered[g.EGG1]=0.
+			g.entered[g.ONION]=2.
 			g.seasoning.doses={5:.38,6:.49}
 			g.progress=32.
 			g.add_contact(g.SALT)

@@ -62,7 +62,7 @@ func display(which):
 	demo=which
 	# Rehearsal starts mid-service. Only the public shift posts money.
 	for i in 4:
-		start(i,{"noodle":i==1,"side":[-1,3,0,-1][i],"egg":i!=1,"style":0},[62.,54.,25.,57.][i])
+		start(i,{"noodle":i==1,"side":[-1,3,0,-1][i],"egg":true,"onion":true,"style":0},[62.,54.,25.,57.][i])
 		var pan0=pans[i]
 		pan0.flame=1
 		# Carry earlier contacts from the pre-order mise en place.
@@ -70,6 +70,7 @@ func display(which):
 		pan0.soy=52. if i!=2 else -1.
 		pan0.doses=[.45,.55 if i!=2 else 0.]
 		pan0.soy_age=2. if pan0.soy>=0. else 0.
+		pan0.added[2]=pan0.p # mid-service shot, scallions already in the pan
 		pan0.hits=5
 		pan0.qi=34.
 	cuts=[[0.,2,"stir",1.5],[1.5,3,"low",1.32],[2.82,1,"lift",2.15],[4.97,0,"chain",3.92],[8.89,0,"serve",1.56],[10.45,2,"soy",1.52],[11.97,3,"stir",1.75],[13.72,1,"serve",1.46],[15.18,2,"serve",1.4],[16.58,3,"serve",1.52],[18.1,1,"rest",4.]]
@@ -101,7 +102,7 @@ func choose():
 		elif next and b.p>=next.at and not (next.slot==0 and fine and b.hits<3):
 			act=Recipe.gesture(next.slot)
 			duration=1.4 if next.slot in [0,1] else (1.84 if act in ["egg","main"] else 1.27)
-			priority=2. if next.at<0 else 9.+(b.p-next.at)*.28
+			priority=4. if next.at<0 else 9.+(b.p-next.at)*.28
 		elif not next and b.p>=91. and b.turn<0.:
 			act="serve";duration=1.56;priority=21.
 		elif b.main and b.p>=27. and b.gold<goal and b.p<80.:
@@ -113,6 +114,9 @@ func choose():
 	if picked<0:
 		action="rest";span=.2;age=0.;focus=-1
 		return
+	# When sharing burners, shorten reaches, never the dosing or catch window.
+	if how not in ["chain","salt","soy","serve"] and pans.filter(func(p):return not p.job.is_empty()).size()>1:
+		seconds*=.8
 	begin(picked,how,seconds)
 
 func describe():
@@ -194,7 +198,7 @@ func step(dt):
 		if b.main:b.load=minf(1.,b.load+dt*1.55)
 		if demo=="":
 			b.flame=Recipe.heat(b.job,b.p)
-			if not live and (b.main or b.contact>2.):b.flame=0 if b.contact>1.4 or b.p>=81. else 1
+			if not live and (b.main or b.contact>2.):b.flame=0 if b.contact>2.5 or b.p>=81. else 1
 			if b.p>=94.:b.flame=0
 		else:
 			b.flame=(3 if action=="chain" else 2) if live else 1
@@ -245,6 +249,7 @@ func step(dt):
 		elif action in ["salt","soy"] and a>=.59 and prev/span<.59:
 			b[action]=b.p
 			var dose=0 if action=="salt" else 1
+			b.added[dose]=b.p
 			b.doses[dose]=preload("res://season.gd").TYPES[b.style][dose+1]
 			if action=="soy":b.soy_t=b.heat;b.soy_age=0.
 			b.wet+=2.*b.doses[dose];b.contact=0.

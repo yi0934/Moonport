@@ -20,7 +20,6 @@ func _ready():
 	label.add_theme_font_size_override("font_size",17)
 	add_child(label)
 func stage():
-	if game.service.screen=="stock":return "备菜"
 	if game.after_hours():return "打烊"
 	if game.phase=="plate":return "交餐" if game.service.line.paid else "装盘"
 	if game.phase=="prep" and game.service.mode=="order":return "接单"

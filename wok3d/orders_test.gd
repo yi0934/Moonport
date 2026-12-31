@@ -44,7 +44,7 @@ func run():
 				if order==4:
 					g.keys[KEY_I]=n in range(55,85) or n in range(202,232)
 					if g.keys[KEY_I]:g.mouse_cook.travel=0.
-				if order==5 and g.progress>70 and not queued:
+				if g.progress>70 and not queued:
 					g.key_down(KEY_8);g.key_down(KEY_E)
 					queued=true
 			g._process(1./60.)

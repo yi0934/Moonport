@@ -50,7 +50,7 @@ func run():
 	g.selected[1]=true
 	line.requests[3].style=3
 	g.seasoning.doses={5:.54,6:.44}
-	g.entered={5:0.,6:0.}
+	g.entered={1:0.,4:0.,5:0.,6:0.,7:0.}
 	g.seasoning.contact={5:32.,6:60.}
 	g.seasoning.high=2
 	assert(line.bill(3).pct==75)
@@ -70,8 +70,8 @@ func run():
 		g.noodles=s.ORDERS[id][2]
 		for k in s.ORDERS[id][3]:g.selected[k]=true
 		g.phase="cook"
-		g.entered={g.MAIN:0.,g.EGG1:0.}
-		g.progress=87
+		g.entered={g.MAIN:0.,g.EGG1:0.,g.ONION:0.}
+		g.progress=96
 		for vessel in g.SIDE_IDS:g.age[vessel]=0.
 		g.heating=18.
 		g.elapsed=120.

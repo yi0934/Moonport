@@ -24,16 +24,20 @@ func run():
 	assert(g.heat==209)
 	assert(g.seasoning.tolerance()==.106)
 	line.tick(200.)
-	line.panel=2
+	line.shop_view.open_prop(line.shop_view.Spot.TILL)
 	await shot("master")
 	for slot in 3:
 		var balance=line.wallet()
 		var cost=line.MASTER[slot][2]
+		if line.panel==0:mouse(Vector2(1192,420),true)
 		var p=line.shop_rect(slot).get_center()
 		mouse(p,true)
 		mouse(p,false)
+		assert(line.wallet()==balance)
+		mouse(line.shop_view.confirm_rect().get_center(),true)
+		mouse(Vector2(1192,420),true)
 		mouse(p,true)
-		mouse(p,false)
+		mouse(line.shop_view.confirm_rect().get_center(),true)
 		assert(line.wallet()==balance-cost*100 and slot+8 in line.gear)
 	var disk=s.book.encode_to_text()
 	s.menu()

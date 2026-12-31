@@ -5,19 +5,35 @@ const FOOD={
 	1:[6.,18.,3.,16.],2:[6.,18.,3.,16.],3:[5.,8.,10.,13.],8:[8.,7.,4.,11.],
 	9:[12.,9.,3.,15.],10:[4.,7.,8.,9.],11:[10.,16.,1.,6.],7:[.4,5.,1.,2.]
 }
+# Only a hint is visible until the player first serves the technique.
+const CLUES=[
+	"蛋液还没凝住，试着让饭粒裹上一层金黄",
+	"把饭团炒散，留心水分和锅底的焦色",
+	"不用颠锅，光靠锅铲也能炒出锅气",
+	"主食下锅后，试着连续完美接锅",
+	"漂亮地接住一锅，趁热再补一铲",
+	"让肉和菜在同一刻达到好口感",
+	"盯紧最后几分熟度，别让配菜变老",
+	"趁锅边够热，让酱油先碰一下锅壁",
+	"临出锅再撒葱，留些时间翻匀",
+	"多配几样菜，考验调味和下锅时机",
+	"铺匀油膜，让面条从铲上滑回锅里",
+	"瞄准颠锅的金心，留住锅气，别炒焦"
+]
+# Card text mirrors the actual cooking checks, independent of order grading.
 const BOOK=[
-	["黄金包裹","米饭与尚未凝固的蛋液混合，再充分打散"],
-	["粒粒分明","熟饭水分低于 40，拌匀且低焦化"],
-	["锅铲大师","只用铲，翻炒至少 5 次，锅气 40，低焦化"],
-	["凌空飞舞","连续三次高抛完美接锅"],
-	["左右开弓","接锅后 0.8 秒内再次用铲翻炒"],
-	["肉嫩菜脆","肉或虾和蔬菜都在最佳口感区间"],
-	["恰到好处","主食熟度 92 至 100，所有配料保持鲜嫩"],
-	["锅边酱香","锅温至少 220 度时淋入酱油"],
-	["葱香扑鼻","主食七成熟后撒葱，保留鲜香"],
-	["百味归一","三种配菜充分混合，盐和酱油搭配"],
-	["银丝不粘","滑锅后炒面，挑面两次，保持低焦化"],
-	["炉火纯青","至少两次金心，锅气达到 80，焦化低于 5"]
+	["黄金包裹","蛋未凝时裹饭，打散八成，翻匀出锅"],
+	["粒粒分明","炒饭水分 26–35，翻匀，焦化 ≤4%"],
+	["锅铲大师","全程不颠，翻底 8 铲，锅气 ≥55，焦化 ≤5%"],
+	["凌空飞舞","主食下锅后，连续 3 次完美接锅"],
+	["左右开弓","完美接锅后 0.8 秒内铲中主食"],
+	["肉嫩菜脆","肉或虾配蔬菜，全部鲜嫩，焦化 ≤5%"],
+	["恰到好处","熟度 94–98%，全料鲜嫩，焦化 ≤3%"],
+	["锅边酱香","熟度 45–75% 时沿锅淋酱，锅温 ≥235°C"],
+	["葱香扑鼻","熟度 78–92% 时撒葱，翻匀且葱花鲜嫩"],
+	["百味归一","至少三种配菜，盐酱俱全，翻匀且鲜嫩"],
+	["银丝不粘","滑锅铺满，挑面落锅 2 次，焦化 ≤4%"],
+	["炉火纯青","主食入锅后金心 2 次，锅气 ≥80，焦化 <5%"]
 ]
 var g
 var state={}
@@ -47,6 +63,10 @@ func stroke(dt):
 		g.play_effect(g.audio.land)
 	pressed_for=0.
 var together=false
+var catch_strikes=-1
+var main_streak=0
+var best_main_streak=0
+var main_gold=0
 var buffered=0.
 var buffer_until=-1.
 var splash=-100.
@@ -63,6 +83,10 @@ func reset():
 	state.clear()
 	coated=false
 	together=false
+	catch_strikes=-1
+	main_streak=0
+	best_main_streak=0
+	main_gold=0
 	last_catch=-100.
 	buffered=0.
 	buffer_until=-1.
@@ -70,9 +94,9 @@ func reset():
 	burst=0
 	wrap=false
 func talent(i):
-	return g.service.mode=="order" and i in g.service.line.perks
+	return (g.service.mode=="order" or g.service.line.shop_view.practicing) and i in g.service.line.perks
 func gear(i):
-	return g.service.mode=="order" and i in g.service.line.gear
+	return (g.service.mode=="order" or g.service.line.shop_view.practicing) and i in g.service.line.gear
 func enter(id):
 	if id in [5,6]:
 		checkpoints[id]={"t":g.heat,"p":g.progress if g.MAIN in g.entered else -1.,"gold":g.gold_count,"high":g.seasoning.high,"flips":g.impacts,"hits":g.service.strikes,"lifts":g.service.lifts}
@@ -106,7 +130,7 @@ func tick(dt,delta):
 		item.mixed=maxf(item.mixed,minf(1.,g.mix*.35))
 		if fraction(id)>1. and g.heat>235.:
 			item.toast+=dt*(g.heat-235.)*.06*(1.-item.oil*.5)*(1.-item.mixed*.6)
-	if g.service.strikes>0 and g.clock-last_catch<.8 and g.stir>.05:together=true
+	if catch_strikes>=0 and g.service.strikes>catch_strikes and g.clock-last_catch<=.8:together=true
 	if wrap and g.mix>2. and maxf(g.broken[0],g.broken[1])>.55:coated=true
 	if g.MAIN in g.entered and g.stir>.08 and g.active<0 and g.launch_t<0 and g.progress<95.:
 		g.energy+=dt*(.13+(.09 if gear(1) else 0.)+(.18 if talent(1) else 0.))
@@ -122,6 +146,12 @@ func under():
 	return ""
 func catch_wok():
 	last_catch=g.clock
+	catch_strikes=-1
+	if g.MAIN in g.entered:
+		main_streak=main_streak+1 if g.power>.78 else 0
+		best_main_streak=maxi(main_streak,best_main_streak)
+		if g.power>.78:catch_strikes=g.service.strikes
+		if g.bullseye:main_gold+=1
 	if g.power>.78:
 		splash=g.clock
 		burst=mini(5,g.service.run)
@@ -147,12 +177,23 @@ func evaluate():
 			loss+=(1.-q)*12.
 			why=("鸡蛋" if id in [1,2] else g.label_for(id))+("炒软了，晚点下锅" if id in [3,10] else "偏老，晚点下锅")
 	var salt=int(g.SALT in g.entered)+int(g.SOY in g.entered)
-	var clean=g.char_level<=8.
-	var checks=[coated and not g.noodles,not g.noodles and g.wet<40 and g.mix>=3 and clean,
-		g.impacts==0 and g.service.strikes>=5 and g.aroma>=40 and clean,g.service.longest>=3,
-		together,veg and meat and tender,g.progress>=92 and g.progress<=100 and tender and not state.is_empty(),
-		g.sear,g.service.green and texture(7)>.8,g.selected.count(true)>=3 and g.mix>=4 and salt==2,
-		g.noodles and g.slick>=.95 and g.service.lifts>=2 and clean,g.gold_count>=2 and g.aroma>=80 and g.char_level<5.]
+	var clean=g.char_level<=5.
+	var fluffy=g.mix>=5.
+	var soy=g.seasoning.contact.get(g.SOY,-1.)
+	var scallion=g.seasoning.contact.get(g.ONION,-1.)
+	var checks=[
+		coated and not g.noodles and fluffy and maxf(g.broken[0],g.broken[1])>=.8,
+		not g.noodles and g.wet>=26. and g.wet<=35. and fluffy and g.char_level<=4.,
+		g.impacts==0 and g.service.strikes>=8 and g.aroma>=55 and clean,
+		best_main_streak>=3,
+		together,
+		veg and meat and tender and clean,
+		g.progress>=94 and g.progress<=98 and tender and g.char_level<=3. and not state.is_empty(),
+		soy>=45. and soy<=75. and checkpoints.get(g.SOY,{}).get("t",0.)>=235.,
+		scallion>=78. and scallion<=92. and texture(g.ONION)>.9 and fluffy,
+		g.selected.count(true)>=3 and fluffy and salt==2 and tender,
+		g.noodles and g.slick>=.95 and g.service.lifts>=2 and g.char_level<=4.,
+		main_gold>=2 and g.aroma>=80 and g.char_level<5.]
 	var tags=[]
 	for i in checks.size():
 		if checks[i]:tags.append(i)
@@ -166,7 +207,7 @@ func evaluate():
 			var at=g.seasoning.contact.get(k,-1.)
 			var timing=32. if k==5 else 62.
 			points+=maxf(0.,2.-absf(at-timing)*.15)
-	if tender and clean and g.progress>=94. and g.progress<=98.:
+	if tender and g.char_level<=8. and g.progress>=94. and g.progress<=98.:
 		if g.impacts==0 and g.service.strikes>=10 or g.gold_count>=2:points+=4.
 	
 	points-=minf(30.,loss)+maxf(0.,g.progress-102.)*.94+g.char_level*1.12+maxf(0.,g.wet-47.)*.44
@@ -204,7 +245,7 @@ func evaluate():
 	var mult=.25+.75*minf(1.,quality/65.)+.72*maxf(0.,(quality-65.)/35.)
 	return {"raw":raw!="" or g.progress<85,"score":quality,"mult":mult,"tags":tags,"why":why,"rank":"未熟" if g.progress<85 or raw!="" else ("绝品" if quality>=92 else ("招牌" if quality>=80 else ("家常" if quality>=60 else ("欠佳" if quality>=35 else "焦糊"))))}
 func snapshot():
-	return [state.duplicate(true),coated,last_catch,together,wrap,checkpoints.duplicate(true)]
+	return [state.duplicate(true),coated,last_catch,together,wrap,checkpoints.duplicate(true),catch_strikes,main_streak,best_main_streak,main_gold]
 func restore(data):
 	state=data[0]
 	coated=data[1]
@@ -212,6 +253,10 @@ func restore(data):
 	together=data[3]
 	wrap=data[4]
 	checkpoints=data[5]
+	catch_strikes=data[6]
+	main_streak=data[7]
+	best_main_streak=data[8]
+	main_gold=data[9]
 	buffered=0.
 	splash=-100.
 

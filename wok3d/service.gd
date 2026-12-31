@@ -99,7 +99,7 @@ func best(i):
 	return book.get_value("stars",str(i),0)
 func save():
 	if not persist:return true
-	# Do not rotate the files when a player only visits day-zero preparation.
+	# Rotate the previous story at the first save, after the opening scenes.
 	if mentor.alternate and mentor.keep_previous:
 		if FileAccess.file_exists(mentor.SPECIAL_SAVE):
 			var backup=mentor.PREVIOUS_SAVE if home.slots[0].record else mentor.SPECIAL_SAVE+".unreadable"
@@ -117,6 +117,7 @@ func menu():
 	mode="free"
 	screen="home"
 	cursor=0
+	home.ready_menu(self)
 	home.refresh(self)
 	g.reset()
 func board(prepare=false):
@@ -125,7 +126,6 @@ func board(prepare=false):
 	if line.resume_night():return
 	if prepare:
 		line.career.prepare()
-		if g.previous_slots!=g.counter.places():g.reset()
 	else:line.open()
 func start(kind):
 	mode=kind
