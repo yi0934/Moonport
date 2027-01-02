@@ -26,9 +26,9 @@ func reload_night():
 
 func verify_shifts():
 	start_day(0)
-	check(c.stock==[0,3] and s.screen=="" and l.day==1,"new career skips stock")
+	check(c.stock.is_empty() and s.screen=="" and l.day==1,"new career skips stock")
 	start_day(1)
-	check(s.mode=="order" and c.stock==[0,3],"first morning on load")
+	check(s.mode=="order" and c.stock.is_empty(),"first morning on load")
 	l.tick(3.)
 	var guest=l.guest_at(0)
 	var id=guest.id

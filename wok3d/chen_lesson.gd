@@ -58,6 +58,7 @@ func _init(host,job):
 	game.service.line.gear=host.service.line.gear.duplicate()
 	game.service.line.perks=host.service.line.perks.duplicate()
 	game.seasoning.demo_style=ticket.style
+	game.seasoning.demo_trial=ticket.get("trial",-1)
 	game.reset()
 	var panel=game.get_node("HUD/Panel")
 	panel.draw.disconnect(game.hud)
@@ -168,7 +169,7 @@ func step():
 			key(g.pantry.HOTKEYS.find_key(k),false)
 			step_id+=1
 			hold=0.
-			explain("松开 "+g.pantry.KEY_LABELS[k],"油量正好，接下来晃锅铺油。" if k==10 else "等调料真正落进锅里，再看熟度。")
+			explain("松开 "+g.pantry.KEY_LABELS[k],"油量正好，接下来晃锅铺油。" if k==10 else "松手后还要等调料落锅，别等到绿区尽头才按。")
 		else:stir(center)
 		return
 	if g.active>=0 or not g.jobs.is_empty():return
@@ -217,7 +218,11 @@ func step():
 			return
 		if item.slot in g.pantry.METERED:
 			var dose=g.seasoning.target(item.slot)
-			explain("%s %s  %.2f 秒"%[g.pantry.KEY_LABELS[item.slot],g.pantry.item_name(item.slot),dose],"按住 Z，进入绿区松开，太早油少，太晚油多。" if item.slot==10 else item.why)
+			var help="按住 Z，进入绿区松开，太早油少，太晚油多。"
+			if item.slot!=10:
+				var w=g.seasoning.limits(-1,item.slot)
+				help="目标入锅熟度 "+g.seasoning.range_text(w)+"  "+g.seasoning.heat_text(w)+"  ·  用量进绿区就松开"
+			explain("%s %s  %.2f 秒"%[g.pantry.KEY_LABELS[item.slot],g.pantry.item_name(item.slot),dose],help)
 			key(g.pantry.HOTKEYS.find_key(item.slot))
 		else:drag_ingredient(item,center)
 		return
@@ -235,7 +240,7 @@ func step():
 		explain("按住空格","蓄力到金色中心再松开，别一直按住。")
 		return
 	if frames-toss_at>54:
-		explain("鼠标左右滑",("蛋炒嫩一点，五成半到七成前淋酱。" if trial==0 else "猛火点酱，出锅前收火。") if fine else "滑过锅底，快推翻起，慢推摊开。")
+		explain("鼠标左右滑",("蛋炒嫩一点，熟度 55–68% 时让酱油落锅。" if trial==0 else "猛火点酱，出锅前收火。") if fine else "滑过锅底，快推翻起，慢推摊开。")
 	stir(center)
 
 func hud():

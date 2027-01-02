@@ -68,7 +68,18 @@ func verify_shifts():
 	g.wet=45.
 	g.phase="plate"
 	var snapshot=g.chef.evaluate()
+	# A fully matched challenge may clear the target with techniques. If
+	# it falls short, the receipt and retry hint must use the base score.
+	snapshot.foundation=80
+	snapshot.score=85
+	snapshot.mult=g.chef.quality_multiplier(85)
+	check(l.bill(guest.id,snapshot).won,"techniques can clear the final score target")
 	snapshot.score=84
+	snapshot.mult=g.chef.quality_multiplier(84)
+	var miss=l.bill(guest.id,snapshot)
+	check(miss.dish.score==80 and miss.dish.tags.is_empty() and encore.advice(guest.id,miss).contains("差 5 分"),"missed challenge uses base score gap")
+	snapshot.foundation=84
+	snapshot.tags=[]
 	var near=l.bill(guest.id,snapshot)
 	var tip=encore.advice(guest.id,near)
 	check(near.stages==[1,1,-1] and tip.contains("差 1 分") and tip.contains("水多") and tip.contains("转小火"),"explain exact score gap")

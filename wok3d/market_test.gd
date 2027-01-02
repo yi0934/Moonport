@@ -20,12 +20,14 @@ func verify_shifts():
 				check(l.closed and not c.can_study() and s.book.get_value("shop","day")==d,"debt stops career")
 				press(KEY_R)
 				check(s.mentor.day==1 and not l.insolvent() and l.wallet()==0,"restart bankrupt career")
-	# Select day two extras with ordinary counter controls.
-	start_day(1)
+	# Select the first seasonal extras with ordinary counter controls.
+	start_day(4)
 	l.end_shift()
 	step(90)
 	var v=l.shop_view
 	v.open_prop(v.Spot.FOOD)
+	check(c.known.has(3) and not c.draft.has(3),"bean sprouts unlocked without changing the saved menu")
+	press(KEY_4)
 	v.click(v.tab_rect(1).get_center())
 	press(KEY_1)
 	press(KEY_2)
@@ -34,7 +36,7 @@ func verify_shifts():
 	v.back()
 	reload_night()
 	l.advance()
-	check(l.day==2 and c.draft==[0,3,7,8],"saved menu")
+	check(l.day==5 and c.draft==[0,3,7,8],"saved menu")
 	for j in c.stock:
 		check(g.pantry.item_name(c.SLOTS[j])==g.side_name(j),"bowl label")
 	var counter_node=g.station
@@ -89,7 +91,7 @@ func verify_shifts():
 		check(missed.extra==0 and missed.pct==100,"missed bonus still accepts the combination")
 		card[3]=[]
 		check(l.bill(ticket).extra==0 and l.bill(ticket).pct<100,"plain order rejects extras")
-	start_day(2)
+	start_day(5)
 	for k in [3,6]:
 		g.pantry.select(k)
 		g.pantry.drop()

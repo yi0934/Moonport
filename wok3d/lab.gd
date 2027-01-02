@@ -304,12 +304,14 @@ func _ready():
 		$HUD/Panel.draw.connect(hud)
 		reset()
 		return
-	for id in ["flip","fry","land","perfect","egg","serve","midnight"]:
+	for id in ["flip","fry","land","perfect","egg","serve","midnight","stamp","till"]:
 		var a=AudioStreamPlayer.new()
 		add_child(a)
 		audio[id]=a
 		a.stream=load("res://"+id+(".ogg" if id=="midnight" else ".wav"))
 		a.volume_db=-10.
+	audio.stamp.volume_db=-6.
+	audio.till.volume_db=-5.
 	for id in ["scrape","fold"]:
 		var sound=AudioStreamPlayer.new()
 		add_child(sound)
@@ -1474,6 +1476,7 @@ func run_frame(dt):
 	var cooking=service.screen=="" and service.mode=="order" and not after_hours() and not service.mentor.watching() and not service.mentor.observing
 	burners.backdrop.display(cooking)
 	if dining.table:dining.table.visible=not cooking or phase=="plate"
+	if cooking and seasoning.demo_style<0:service.line.pictures.prepare(service.line)
 	if cooking and burners.multiple():burners.compose(self)
 	if not sandbox:
 		var covered=service.screen in ["home","load"] or service.mentor.watching() or after_hours() or service.mentor.observing
@@ -1696,7 +1699,9 @@ func hud():
 	service.mentor.draw()
 	if burners.multiple():burners.draw()
 	if service.mode=="order" and service.screen=="" and not service.mentor.observing:
+		if not service.mentor.running and not service.line.house.owned().is_empty():mascot.at_stove(clock)
 		burners.backdrop.close_up(service.line,$HUD/Panel)
+		service.line.pictures.detail(service.line,$HUD/Panel)
 	if counter.moving:counter.draw()
 func draw_hud():
 	gold_fx()

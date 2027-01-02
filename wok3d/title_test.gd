@@ -79,7 +79,7 @@ func run():
 	s.menu()
 	check(not film.playing() and s.cursor==0,"no autoplay on return")
 	press(KEY_ENTER)
-	check(s.screen=="" and s.line.career.stock==[0,3] and s.mode=="order","opening bypasses stock")
+	check(s.screen=="" and s.line.career.stock.is_empty() and s.mode=="order","opening bypasses stock")
 	check(s.mentor.movie=="opening" and s.line.day==1,"main story remains intact")
 	print("Title checks ",checks,", failures ",failed)
 	g.queue_free()

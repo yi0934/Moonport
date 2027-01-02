@@ -166,8 +166,7 @@ func adapt(id,duo):
 	if not split_shift():return
 	var b=l.requests[id]
 	if duo:
-		var side=0 if 0 in l.career.stock else l.career.stock[0]
-		b.dish[1]=g.side_name(side)+"炒面";b.dish[2]=true;b.dish[3]=[side]
+		b.dish[1]="鸡蛋炒面";b.dish[2]=true;b.dish[3]=[]
 		b.style=1 if duo==1 else 0
 	if l.day==3 and id==17 and b.kind==1:
 		b.style=0;b.trial=0
@@ -226,7 +225,7 @@ func close_cut():
 			s.home.message="无法保存新进度，已返回存档页。请检查磁盘空间。"
 			return
 		sync_seat()
-		hint("最右边归你，其他的我来。按 T 看示范。",6.)
+		hint("你炒最右边那盘。移到菜图上看做法，T 看示范。" if old=="first" else "最右边归你，其他的我来。按 T 看示范。",6.)
 	elif old=="lesson" and preview_after=="judge":
 		preview_after="";judge();elapsed=4.5
 	elif old=="plates":promise()
@@ -335,10 +334,11 @@ func on_plate(a,b):
 		plates[a.duo].merge({"owner":"你","words":review})
 	if a.id==6:
 		var salt=b.why.contains("盐过量")
-		var good=not b.dish.raw and b.pct>=90 and l.missing_base(a.id).is_empty() and b.dish.score>=60 and g.char_level<12.
+		var good=not b.dish.raw and b.pct==100 and l.missing_base(a.id).is_empty() and b.dish.score>=60 and g.char_level<12.
 		if salt:msg="陈伯，给我一杯水。大杯的。"
 		elif good:
 			msg="咦，这勺底下也有蛋！" if a.token==0 else "还想再来一勺！"
+			if b.get("craft",0):msg="比考满分还开心，再来一勺！"
 			if s.book.get_value("chen","memory","")=="salty":msg="这杯水今天归您了，陈伯！"
 		if day<=2:
 			s.book.set_value("chen","memory","salty" if salt else ("good" if good else "retry"))
@@ -378,7 +378,7 @@ func decide(which):
 			return
 		close_cut()
 		if which==0:
-			mark(a);vip_state="mine";hint("盐先入味，五成半到七成前淋酱，九成半出锅。")
+			mark(a);vip_state="mine";hint("先放盐，55–68% 淋酱油，九成半出锅。")
 		elif assign(a,true):
 			vip_state="teacher";hint("永和，你这铲子还是喜欢往左拐。")
 		else:
@@ -485,9 +485,17 @@ func tick(dt):
 		var text=""
 		if g.char_level>6.:text="快翻底，再把火往下收一档。"
 		elif g.MAIN in g.entered and not g.pending(g.EGG1) and not g.pending(g.EGG2):text="别忘了鸡蛋，按 X 打一颗。"
-		elif g.MAIN in g.entered and s.strikes<2 and g.progress>15.:text="铲子往底下钻。对，掀起来。"
-		elif g.progress>45 and not g.pending(5):text="盐罐按住 Q，瞄着绿区松。"
-		elif g.progress>71 and not g.pending(6):text="还差酱油，按住 E 再松开。"
+		elif g.MAIN in g.entered and s.strikes<2 and g.progress>8. and g.progress<15.:text="铲子往底下钻。对，掀起来。"
+		elif g.MAIN in g.entered and g.seasoning.next_pour(g.seasoning.customer())>=0:
+			var id=g.seasoning.customer()
+			var i=g.seasoning.next_pour(id)
+			var w=g.seasoning.limits(id,i)
+			if g.progress<w.x and g.seasoning.prerequisite(id,i,w)=="":
+				if i==0:text="看熟度条，盐和酱油落锅时要在绿区。"
+				else:text="酱油等到 %d%%，沿锅边淋。"%w.x
+			else:
+				text=g.seasoning.cue(id)
+				if text.begins_with("现在按住"):text+="，用量到绿区就松开。"
 		elif g.progress>=72 and not g.pending(g.ONION):text="收尾撒葱，按 C，翻匀就起锅。"
 		elif g.gold_count>0 and not tried:
 			text="哟，有点你爷爷的意思了。";tried=true
@@ -629,4 +637,4 @@ func draw():
 			g.t(10+i*101,583,95,"H 帮忙" if i==0 else ("B 收摊" if l.served>=target else "掌勺 %d/%d"%[l.served,target]),15)
 	if g.clock<note_end and notes!="" and not (g.wind>0. or g.launch_t>=0.):
 		g.box(216,209,441,36,"301c27ec",18)
-		g.t(216,234,441,"陈师傅    "+notes,16,YELLOW)
+		g.t(216,234,441,"陈师傅    "+notes,15 if notes.length()>21 else 16,YELLOW)

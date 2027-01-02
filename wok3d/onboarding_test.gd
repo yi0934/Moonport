@@ -62,7 +62,7 @@ func verify_shifts():
 				vip+=1
 				check(is_equal_approx(g.seasoning.tolerance(a.id),.106),"VIP unchanged")
 			else:
-				check(ticket.style in [[0],[0,1],[0,1,4]][d-1] and ticket.dish[3].size()<=1,"ordinary order")
+				check(ticket.style in [[0],[0,1],[0,1,4]][d-1] and ticket.dish[3].is_empty(),"ordinary order")
 				check(not l.rush(a.id) and not l.critic(a.id) and a.max>=[115,108,100][d-1],"no rush")
 			l.street.leave(a,false)
 			l.arrive(a.seat)

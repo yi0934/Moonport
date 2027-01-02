@@ -209,10 +209,11 @@ func guide():
 	var n=0
 	if not g.entered.is_empty():
 		if not g.has_food():n=1 if g.slid<3 else 2
-		elif g.MAIN in g.entered:n=8 if g.progress>=85 and g.chef.under()=="" else (6 if not g.pending(g.SALT) or not g.pending(g.SOY) else 7)
+		elif g.MAIN in g.entered:n=6 if not g.pending(g.SALT) or not g.pending(g.SOY) else (8 if g.progress>=85 and g.chef.under()=="" else 7)
 		elif g.EGG1 in g.entered and g.broken[0]<.8:n=3
 		elif not g.selected.has(true):n=4
 		else:n=5
+	if n==6:tips[6]=g.seasoning.cue(-1)+"，用量到绿区松开"
 	return [n+1,tips[n]]
 func draw_menu():
 	home.draw(self)

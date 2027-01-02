@@ -44,7 +44,7 @@ func restore(data):
 func bind(g):
 	var s=host.service
 	var l=s.line
-	for obj in [s,l,s.mentor,l.career,l.encore,l.extra_tip,l.shop_view]:obj.g=g
+	for obj in [s,l,s.mentor,l.career,l.encore,l.extra_tip,l.shop_view,l.house]:obj.g=g
 	if host.frame_meter:host.frame_meter.game=g
 
 func focus_panel(g,on):

@@ -62,7 +62,7 @@ func display(which):
 	demo=which
 	# Rehearsal starts mid-service. Only the public shift posts money.
 	for i in 4:
-		start(i,{"noodle":i==1,"side":[-1,3,0,-1][i],"egg":true,"onion":true,"style":0},[62.,54.,25.,57.][i])
+		start(i,{"noodle":i==1,"side":-1,"egg":true,"onion":true,"style":0},[62.,54.,25.,57.][i])
 		var pan0=pans[i]
 		pan0.flame=1
 		# Carry earlier contacts from the pre-order mise en place.

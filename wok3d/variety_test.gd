@@ -36,8 +36,7 @@ func check_window():
 				var next=l.order_for(l.guest_at(seat).id)
 				var lane=l.rotation.lanes[0]
 				check(absi(lane.counts[0]-lane.counts[1])<=2,"balanced apprentice window")
-				check(next[3].size()==1 and next[3][0] in c.stock,"stocked single side")
-				if prior[3].size():check(next[3]!=prior[3],"rotate extra")
+				check(next[3].is_empty() and prior[3].is_empty(),"egg only at the apprentice window")
 				if n==3:check(lane.counts.min()>=2,"both staples twice in five")
 			check(l.rotation.lanes[0].uses.size()==c.stock.size(),"all sides represented")
 			s.mentor.clear()

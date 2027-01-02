@@ -61,22 +61,28 @@ func _init(line):
 	g=l.g
 	s=l.s
 func restore():
-	known=STARTERS.duplicate()
+	tokens=s.book.get_value("study","tokens",[]).duplicate()
+	tomorrow=maxi(1,s.book.get_value("shop","day",1))
+	relaxed=tomorrow>3 and s.book.get_value("study","relaxed",false)
+	wait_note=""
+	known=[]
+	draft=[]
+	# The first three services deliberately have no optional ingredients.
+	if tomorrow<=3:return
+	var saved=s.book.get_value("study","stock",STARTERS)
+	for k in STARTERS:
+		if tomorrow>=Market.FIRST_DAY[k]:known.append(k)
 	for k in s.book.get_value("study","food",[]):
 		if k in [1,2,4] and not k in known:known.append(k)
 	var gear=s.book.get_value("v2","gear",[])
 	if 5 in gear:known.append(5)
 	if 6 in gear:known.append(6)
-	tokens=s.book.get_value("study","tokens",[]).duplicate()
-	tomorrow=maxi(1,s.book.get_value("shop","day",1))
 	for k in range(7,Market.NAMES.size()):
-		if tomorrow>=Market.FIRST_DAY[k]:known.append(k)
-	relaxed=tomorrow>3 and s.book.get_value("study","relaxed",false)
-	draft=[]
-	for k in s.book.get_value("study","stock",STARTERS):
+		# Preserve an existing later-game basket from the older schedule.
+		if tomorrow>=Market.FIRST_DAY[k] or k in saved:known.append(k)
+	for k in saved:
 		if k in known and k not in draft and draft.size()<capacity():draft.append(k)
-	if tomorrow==1 or draft.is_empty():draft=STARTERS.duplicate()
-	wait_note=""
+	if draft.is_empty():draft=[0]
 func capacity():
 	return 5 if 4 in s.book.get_value("v2","gear",[]) else 4
 func save_plan():
@@ -134,7 +140,7 @@ func prepare():
 	l.open()
 	g.get_node("HUD/Panel").queue_redraw()
 func source(k):
-	if k>=7 and k<Market.NAMES.size():return "第 %d 天到货"%Market.FIRST_DAY[k]
+	if k in STARTERS or (k>=7 and k<Market.NAMES.size()):return "第 %d 天到货"%Market.FIRST_DAY[k]
 	if k in [5,6]:return "夜市商店"
 	return "每三晚研究"
 func usable(k):

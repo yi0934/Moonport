@@ -164,6 +164,15 @@ func catch_wok():
 			burst+=2
 func quality_multiplier(score):
 	return .25+.75*minf(1.,score/65.)+.72*maxf(0.,(score-65.)/35.)
+# A single plate may be offered to several guests. Keep its full score intact.
+func without_techniques(dish):
+	var base=dish.duplicate()
+	base.tags=[]
+	base.score=dish.foundation
+	base.mult=quality_multiplier(base.score)
+	base.rank="未熟" if base.raw else "基础"
+	return base
+
 func evaluate():
 	var tender=true
 	var veg=false
@@ -208,11 +217,12 @@ func evaluate():
 	var points=32.+minf(15.,g.aroma*.16)+minf(9.,g.mix*1.55)+g.slick*5.
 	points+=maxf(0.,10.-absf(g.progress-96.)*1.55)
 	points+=maxf(0.,5.-absf(g.wet-(39. if g.noodles else 31.))*.48)+(6 if salt==2 else -5)
-	points+=minf(10.,tags.size()*(2.4 if talent(6) else 1.75))
+	var technique_points=minf(10.,tags.size()*(2.4 if talent(6) else 1.75))
+	points+=technique_points
 	if salt==2 and g.MAIN in g.entered:
 		for k in [5,6]:
 			var at=g.seasoning.contact.get(k,-1.)
-			var timing=32. if k==5 else 62.
+			var timing=g.seasoning.sweet_spot(g.seasoning.customer(),k-g.SALT)
 			points+=maxf(0.,2.-absf(at-timing)*.15)
 	if tender and g.char_level<=8. and g.progress>=94. and g.progress<=98.:
 		if g.impacts==0 and g.service.strikes>=10 or g.gold_count>=2:points+=4.
@@ -230,8 +240,10 @@ func evaluate():
 	if why=="" and g.progress<92.:why="再炒一瞬，九成五出锅更香"
 	if why=="" and g.aroma<40:why="旺火快炒更有锅气"
 	if why=="":why="火候正好，明天还来！"
+	var foundation=clampi(roundi(points-technique_points),0,100)
 	var quality=clampi(roundi(points),0,100)
 	if g.seasoning.oil_issue()!="":
+		foundation=maxi(0,foundation-5)
 		quality=maxi(0,quality-5)
 		why=g.seasoning.oil_issue()+"，绿区松开倒油键"
 	var raw=raw_item()
@@ -250,7 +262,7 @@ func evaluate():
 		tags.clear()
 		why=raw+"没熟透" if raw!="" else "主食没熟透"
 	var mult=quality_multiplier(quality)
-	return {"raw":raw!="" or g.progress<85,"score":quality,"mult":mult,"tags":tags,"why":why,"rank":"未熟" if g.progress<85 or raw!="" else ("绝品" if quality>=92 else ("招牌" if quality>=80 else ("家常" if quality>=60 else ("欠佳" if quality>=35 else "焦糊"))))}
+	return {"foundation":mini(foundation,quality),"raw":raw!="" or g.progress<85,"score":quality,"mult":mult,"tags":tags,"why":why,"rank":"未熟" if g.progress<85 or raw!="" else ("宗师" if quality>=97 else "绝品" if quality>=92 else ("招牌" if quality>=80 else ("家常" if quality>=60 else ("欠佳" if quality>=35 else "焦糊"))))}
 func snapshot():
 	return [state.duplicate(true),coated,last_catch,together,wrap,checkpoints.duplicate(true),catch_strikes,main_streak,best_main_streak,main_gold]
 func restore(data):

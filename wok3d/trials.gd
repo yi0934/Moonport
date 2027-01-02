@@ -15,7 +15,24 @@ const STEPS=[
  ["盐 ≤195°C · 18–42%","酱 ≥235°C · 40–68%","酱后2金心 · ≥240°C 气90"],
  ["盐 ≥235°C · 15–36%","酱 ≤205°C · 42–68%","酱后2高抛 · ≥240°C 气95"]
 ]
+# [min doneness, max doneness, heat] for salt and soy. Positive means
+# at least this temperature, negative means at most. Share with the live guide.
+const CONTACT=[
+	[[18,55,0],[55,68,0]],
+	[[20,34,0],[40,58,240]],
+	[[0,100,0],[0,100,0]],
+	[[12,45,0],[45,65,0]],
+	[[0,100,230],[0,100,-195]],
+	[[0,100,-185],[60,78,230]],
+	[[18,42,-195],[40,68,235]],
+	[[15,36,235],[42,68,-205]]
+]
 static func mid(x,a,b):return x>=a and x<=b
+static func heat_ok(temp,limit):
+	return temp>=limit if limit>=0 else temp<=-limit
+static func contact_ok(v,i,p,t):
+	var rule=CONTACT[v][i]
+	return (rule[0]==0 or mid(p,rule[0],rule[1])) and heat_ok(t,rule[2])
 static func check(g,v,score):
 	var a=g.chef.checkpoints.get(5,{})
 	var b=g.chef.checkpoints.get(6,{})
@@ -26,16 +43,18 @@ static func check(g,v,score):
 	var early=a.get("gold",0)
 	var before=b.get("gold",0)
 	var late=g.gold_count-before
-	var valid=[false,false,false]
+	var valid=[contact_ok(v,0,p,t),contact_ok(v,1,q,u),false]
 	match v:
-		0:valid=[mid(p,18,55),mid(q,55,68),mid(g.progress,94,98) and score>=85]
-		1:valid=[mid(p,20,34),u>=240 and mid(q,40,58),g.heat<=210 and score>=88]
+		0:valid[2]=mid(g.progress,94,98) and score>=85
+		1:valid[2]=g.heat<=210 and score>=88
 		2:valid=[early>=1,before>=2,late>=1 and g.aroma>=90]
-		3:valid=[mid(p,12,45),mid(q,45,65),late>=3 and g.seasoning.high>=2]
-		4:valid=[t>=230,u<=195,g.heat<=180 and g.wet>=30]
-		5:valid=[a.get("lifts",0)>0 and t<=185,u>=230 and mid(q,60,78),g.service.lifts>b.get("lifts",0) and g.heat<=190 and g.wet>=30]
-		6:valid=[t<=195 and mid(p,18,42),u>=235 and mid(q,40,68),late>=2 and g.heat>=240 and g.aroma>=90]
-		7:valid=[t>=235 and mid(p,15,36),u<=205 and mid(q,42,68),g.seasoning.high-b.get("high",0)>=2 and g.heat>=240 and g.aroma>=95]
+		3:valid[2]=late>=3 and g.seasoning.high>=2
+		4:valid[2]=g.heat<=180 and g.wet>=30
+		5:
+			valid[0]=valid[0] and a.get("lifts",0)>0
+			valid[2]=g.service.lifts>b.get("lifts",0) and g.heat<=190 and g.wet>=30
+		6:valid[2]=late>=2 and g.heat>=240 and g.aroma>=90
+		7:valid[2]=g.seasoning.high-b.get("high",0)>=2 and g.heat>=240 and g.aroma>=95
 	var states=[]
 	var reason=""
 	for i in 3:

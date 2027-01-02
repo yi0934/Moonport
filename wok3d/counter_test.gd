@@ -119,7 +119,7 @@ func run():
 	press(KEY_SPACE)
 	step(155)
 	assert(s.mentor.running)
-	arm(3)
+	arm(2) # scallion into an empty side slot on day one
 	var seconds=s.line.remaining
 	var patience=s.line.guests[0].left
 	var target=c.center(4)
@@ -127,8 +127,8 @@ func run():
 	step(80)
 	assert(s.line.remaining==seconds and s.line.guests[0].left==patience)
 	mouse(target,false)
-	assert(g.mouse_cook.source(c.center(3))==3 and g.mouse_cook.source(c.center(4))==-1)
-	assert(g.vessels[g.station_id(3)].visible and not g.vessels[g.station_id(4)].visible)
+	assert(g.mouse_cook.source(c.center(2))==2 and g.mouse_cook.source(c.center(4))==-1)
+	assert(g.vessels[g.station_id(2)].visible and not g.vessels[g.station_id(4)].visible)
 	var save=s.book.encode_to_text()
 	press(KEY_T)
 	assert(s.mentor.lesson.game.counter.saved()==c.saved())

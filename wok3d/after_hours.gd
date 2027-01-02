@@ -9,6 +9,8 @@ func turn_page(i):
 	category=posmod(i,3)
 	l.career.wait_note=""
 	click_sound()
+const GIFTS=5
+const CAT=Rect2(52,538,178,164)
 const PACE=Rect2(514,504,163,51)
 const DONE=Rect2(855,504,157,51)
 const SIDES=[16,12,13,17,14,5,6]
@@ -294,6 +296,11 @@ func click(pos):
 			return
 		var id=at(pos)
 		if id>=0:open_prop(id)
+		elif CAT.has_point(pos) and l.career.managed:
+			back()
+			l.panel=GIFTS
+			bounce=.85
+			click_sound(true)
 		elif preview():back()
 		elif pos.distance_to(Vector2(144,596))<74.:
 			bounce=.85
@@ -301,6 +308,12 @@ func click(pos):
 		return
 	if close_rect().has_point(pos):
 		close_detail()
+		return
+	if l.panel==GIFTS:
+		if not WINDOW.has_point(pos):back()
+		else:
+			for i in 3:
+				if gift_button(i).has_point(pos):give(i)
 		return
 	if l.panel==4:
 		basket_click(pos)
@@ -342,6 +355,9 @@ func key(k):
 	if k==KEY_ESCAPE:
 		if l.panel==0:l.s.menu()
 		else:close_detail()
+		return
+	if l.panel==GIFTS:
+		if k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_BACKSPACE]:back()
 		return
 	if l.panel==4:
 		if k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_BACKSPACE]:back()
@@ -440,8 +456,19 @@ func ambient():
 		halo(Vector2(730,493),67.,Color("26ffe683"))
 		ui.draw_arc(Vector2(726,490),26.,0.,TAU,42,TEAL,2.,true)
 		for j in l.hobs():ui.draw_circle(Vector2(546+26*j,481+j*1.4),4.,TEAL)
-	if l.s.mentor.enabled:
-		g.mascot.show(Vector2(139,651),126.,g.mascot.Pose.WAVE if bounce>0. else g.mascot.Pose.NAP,time,true)
+	if l.s.mentor.enabled or l.career.managed:
+		var hot=CAT.has_point(pointer) and scene()
+		var held=l.house.owned()
+		var pose=g.mascot.Pose.NAP if held.is_empty() else g.mascot.Pose.PEEK
+		g.mascot.show(Vector2(139,651),126.,g.mascot.Pose.WAVE if bounce>0. or hot else pose,time,true,held)
+		if l.career.managed and scene() and time>=1.25 and not l.insolvent():
+			var caption="给小猫送礼" if held.size()<3 else "招财搭档"
+			var next=0
+			while next in held:next+=1
+			if next<3 and not hot:caption+="  ¥%d"%(l.house.PRICE[next]/100)
+			badge(Rect2(48,654,186,39),Color("71461c") if hot else NAVY,AMBER,18,2)
+			text_at(caption,48,681,186,17,AMBER)
+			star(Vector2(57,656),7.+sin(4.*time),MILK)
 
 func pin(i):
 	var selected=i==cursor
@@ -559,6 +586,7 @@ func draw():
 	else:
 		ui.draw_rect(SCREEN,Color("04102298"))
 		if l.panel==3:journal()
+		elif l.panel==GIFTS:gift_shop()
 		else:shop()
 	cross(close_rect())
 
@@ -585,7 +613,8 @@ func shop():
 	var id=l.offer(slot)
 	var item=l.goods_for(id)
 	var owned=id in l.gear
-	var ready=not owned and l.level()>=item[3] and l.wallet()>=item[2]*100
+	var early=l.career.managed and l.day<3 and id in [5,6]
+	var ready=not early and not owned and l.level()>=item[3] and l.wallet()>=item[2]*100
 	var heading="夜市商店"
 	text_at(heading,193,194,238,24,AMBER,HORIZONTAL_ALIGNMENT_LEFT)
 	text_at("亲手交餐升级    "+l.level_progress(),458,193,310,17,TEAL)
@@ -596,6 +625,7 @@ func shop():
 	text_at(item[0],546,268,540,29,AMBER,HORIZONTAL_ALIGNMENT_LEFT)
 	text_at(item[1],546,307,540,18,MILK,HORIZONTAL_ALIGNMENT_LEFT)
 	if owned:action_button("已拥有",false)
+	elif early:action_button("第 3 晚开放",false)
 	elif l.level()<item[3]:action_button("需 Lv.%d"%item[3],false)
 	else:action_button("购入  %d"%item[2] if ready else "还差 "+l.money(item[2]*100-l.wallet()),ready,ready)
 	if not owned and not ready:text_at("¥%d"%item[2],535,388,143,21,AMBER)
@@ -693,7 +723,7 @@ func basket():
 	badge(BASKET.grow(-7.),Color.TRANSPARENT,Color("e2a86e54"),20)
 	art(18,Vector2(546,113),53.)
 	text_at("第 %d 天 · 菜篮"%c.tomorrow,588,125,243,24,MILK,HORIZONTAL_ALIGNMENT_LEFT)
-	text_at("%d / %d"%( [c.draft.size(),c.capacity()]),850,124,101,21,TEAL)
+	text_at("练基础" if c.tomorrow<=3 else "%d / %d"%[c.draft.size(),c.capacity()],850,124,101,21,TEAL)
 	for j in 3:
 		var tab=tab_rect(j)
 		var active=j==category
@@ -740,10 +770,11 @@ func basket():
 				if other>=0:
 					var match_pair=c.Market.pair(i,other)
 					note+="   ·   配"+c.Market.NAMES[other]+"  "+c.Market.GOAL[match_pair[3]]+" +%d 元"%(c.Market.TIP[match_pair[3]]/100)
-			elif i>=7:note=c.Market.NAMES[i]+"   ·   "+c.source(i)
+			elif i in c.STARTERS or i>=7:note=c.Market.NAMES[i]+"   ·   "+c.source(i)
 			elif i in [5,6]:note="去夜市商店选购"+g.NAMES[i]
 			elif research:note="查看"+g.NAMES[i]+"研究"
 			else:note="第 %d 晚可研究"%c.next_study()
+	if note=="" and c.tomorrow<=3:note="前三天专练蛋炒饭和炒面   ·   第 4 天青菜，第 5 天豆芽"
 	if note=="":note="客人只点勾选的配菜" if not research else "点带星号的食材可查看研究"
 	text_at(note,505,484,516,17,AMBER if c.wait_note!="" else MILK)
 	var easy=c.relaxed or c.tomorrow<=3
@@ -753,7 +784,7 @@ func basket():
 	action_button("完成",true,false,DONE)
 	var names=PackedStringArray()
 	for k in c.draft:names.append(c.Market.NAMES[k])
-	text_at("已选   "+"  ·  ".join(names),502,602,521,18,TEAL)
+	text_at("鸡蛋炒饭   ·   鸡蛋炒面" if names.is_empty() else "已选   "+"  ·  ".join(names),502,602,521,18,TEAL)
 
 func journal():
 	badge(Rect2(73,107,1134,502),NAVY,AMBER,28,2)
@@ -769,3 +800,54 @@ func journal():
 		return
 	text_at("匹配 100%% 且品质 ≥%d 分，每项每天记一次   ·   最后一次需 ≥%d 分"%[l.STUDY_SCORE,l.FINAL_SCORE],92,578,1096,17,TEAL)
 
+
+func gift_button(i):
+	return Rect2(217+i*312,452,222,51)
+
+func give(i):
+	if l.house.purchase(i):
+		bounce=1.
+		click_sound(true)
+
+func gift_shop():
+	frame()
+	var h=l.house
+	var owned=h.owned()
+	text_at("给小猫的礼物",190,193,263,25,AMBER,HORIZONTAL_ALIGNMENT_LEFT)
+	coin(Vector2(755,184),13.)
+	text_at("余额 ¥%.2f"%(l.wallet()*.01),778,192,243,20,MILK,HORIZONTAL_ALIGNMENT_LEFT)
+	var colors=[AMBER,TEAL,Color("ffb2de")]
+	var captions=["每份招牌及以上","每天首份招牌及以上","每天首份绝品及以上"]
+	var effects=["其余客人耐心恢复 8 秒","整单实收翻倍","放烟花，延长营业 12 秒"]
+	for i in 3:
+		var button=gift_button(i)
+		var hot=button.has_point(pointer)
+		var x=button.get_center().x
+		var c=colors[i]
+		var need=h.PRICE[i]-l.wallet()
+		var active=i not in owned and need<=0
+		var tile=Rect2(x-145,215,290,305)
+		badge(tile,Color("132f40"),c if hot or i in owned else Color("456276"),20)
+		halo(Vector2(x,298),108.,Color(c,.46))
+		var p=Vector2(x,347)
+		for j in 6:
+			var a=Vector2.RIGHT.rotated(j*TAU/6.+time*.15)
+			star(p+Vector2(0,-55)+a*Vector2(97,53),4.+sin(4*time+j)*1.5,c)
+		if i==h.CROWN:h.burst(ui,Vector2(x+54,260),fposmod(time*.72,1.),c,11)
+		g.mascot.show(p,101.,[g.mascot.Pose.PEEK,g.mascot.Pose.WAVE,g.mascot.Pose.SIT][i],time,true,[i])
+		text_at(h.GIFTS[i],x-145,374,290,22,c)
+		text_at(captions[i],x-145,402,290,16)
+		text_at(effects[i],x-145,429,290,18,c)
+		var label="送给她   ¥%d"%(h.PRICE[i]/100)
+		if i in owned:label="已佩戴"
+		elif not active:label="¥%d    还差 ¥%d"%[h.PRICE[i]/100,ceili(need*.01)]
+		badge(button,c if active else Color("213e4e"),MILK if hot else c,16,2)
+		text_at(label,button.position.x,485,button.size.x,18,NAVY if active else c)
+	var note="永久生效   ·   亲手交餐，满配 80 分为招牌，92 分为绝品"
+	for i in 3:
+		if gift_button(i).has_point(pointer) and i not in owned and l.wallet()>=h.PRICE[i]:
+			var due=l.rent_due()
+			var rest=l.wallet()-h.PRICE[i]
+			note="送礼后剩 ¥%.2f    ·    第 %d 天房租 ¥%d"%[rest*.01,due,l.rent_cents(due)/100]
+			if rest<l.rent_cents(due):note+="，记得留钱交租"
+	text_at(l.notice if l.notice!="" else note,176,556,928,17,TEAL if l.notice!="" else AMBER)

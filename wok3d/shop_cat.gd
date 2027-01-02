@@ -11,7 +11,7 @@ const FRAMES=[
 var g
 func _init(game):g=game
 
-func show(pos,width,pose,clock,grounded=false):
+func show(pos,width,pose,clock,grounded=false,gifts=[]):
 	var ui=g.get_node("HUD/Panel")
 	var cell=FRAMES[pose]
 	var src=Rect2(cell.position*SHEET.get_size()/1280.,cell.size*SHEET.get_size()/1280.)
@@ -36,6 +36,7 @@ func show(pos,width,pose,clock,grounded=false):
 			var points=PackedVector2Array()
 			for j in 8:points.append(p+Vector2.UP.rotated(j*PI/4.)*r*(1. if j%2==0 else .36))
 			ui.draw_colored_polygon(points,Color("ffdc79"))
+	if not gifts.is_empty():accessories(ui,dest,pose,gifts,clock)
 	if face_left:ui.draw_set_transform(Vector2.ZERO)
 
 func story(scene,t,has_choices):
@@ -65,10 +66,47 @@ func at_stove(clock,mode="play",cook=null):
 	if mode=="play":
 		if g.counter.moving:return
 		if g.phase=="plate" and g.service.line.paid:return
-		show(Vector2(944,704),82. if pose==Pose.WAVE else 91.,pose,clock)
+		var gifts=g.service.line.house.owned()
+		show(Vector2(944,704),82. if pose==Pose.WAVE else 91.,pose,clock,false,gifts)
 	elif mode=="lesson":
 		show(Vector2(70,694),98.,pose,clock)
 	elif mode=="observe":
 		var master=g.service.mentor.ai
 		var b=master.pans[master.last]
 		show(Vector2(64,694),89.,Pose.WAVE if b.golden and clock-b.jolt<1. else Pose.PEEK,clock)
+
+# Pose-dependent anchors on the existing kitten illustration.
+func accessories(ui,dest,pose,gifts,t):
+	var size=dest.size
+	var unit=size.x/120.
+	var gold=Color("ffcd53")
+	var brown=Color("994522")
+	var shine=Color("fff1a2")
+	var mint=Color("0ac9ba")
+	var neck=dest.position+size*[Vector2(.51,.68),Vector2(.48,.67),Vector2(.50,.88),Vector2(.54,.88)][pose]
+	var head=dest.position+size*[Vector2(.54,.14),Vector2(.5,.16),Vector2(.53,.15),Vector2(.47,.14)][pose]
+	if 2 in gifts:
+		ui.draw_set_transform(head,-.12,Vector2.ONE*unit)
+		var crown=PackedVector2Array([Vector2(-19,-17),Vector2(-8,-10),Vector2(0,-25),Vector2(8,-10),Vector2(19,-17),Vector2(14,1),Vector2(-14,1)])
+		ui.draw_colored_polygon(crown,gold)
+		ui.draw_polyline(crown,brown,1.6,true)
+		ui.draw_line(Vector2(-14,-3),Vector2(14,-3),brown,2.4,true)
+		for i in [0,2,4]:ui.draw_circle(crown[i],2.7,shine)
+		ui.draw_circle(Vector2(0,-10),4.,mint)
+		ui.draw_circle(Vector2(-1,-11),1.5,shine)
+	if 0 in gifts:
+		ui.draw_set_transform(neck+Vector2(-14 if 1 in gifts else 0,4)*unit,.16*sin(t*5.),Vector2.ONE*unit)
+		ui.draw_circle(Vector2(0,9),3.5,brown)
+		ui.draw_circle(Vector2.ZERO,9.,brown)
+		ui.draw_circle(Vector2.ZERO,7.7,gold)
+		ui.draw_line(Vector2(-10,6),Vector2(10,6),brown,4.,true)
+		ui.draw_line(Vector2(-9,5),Vector2(9,5),shine,2.,true)
+		ui.draw_circle(Vector2(-3,-3),2.4,shine)
+	if 1 in gifts:
+		ui.draw_set_transform(neck+Vector2(10 if 0 in gifts else 0,4)*unit,.09,Vector2.ONE*unit)
+		ui.draw_circle(Vector2.ZERO,12.,brown)
+		ui.draw_circle(Vector2.ZERO,10.5,gold)
+		ui.draw_circle(Vector2.ZERO,8.,Color("046965"))
+		ui.draw_circle(Vector2.ZERO,6.,shine)
+		ui.draw_circle(Vector2(2,-2),5.,Color("046965"))
+	ui.draw_set_transform(Vector2.ZERO)

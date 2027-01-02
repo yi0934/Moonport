@@ -113,6 +113,7 @@ func queue_line(line,ui):
 
 func close_up(line,ui):
 	var g=line.g
+	if line.house.reveal(ui,self):return
 	if line.paid and g.phase=="plate" and line.reaction.has("art"):
 		portrait(ui,line.reaction.art,Vector2(138,612),167,0.,true)
 		return

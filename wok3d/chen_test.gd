@@ -66,8 +66,8 @@ func test_home():
 	press(KEY_ESCAPE)
 	s.home.slots[0].record=old
 	s.home.click(s,s.home.rect("home",0).get_center())
-	check(l.day==1 and not l.closed and s.screen=="" and c.stock==[0,3],"01 auto stock")
-	check(l.cash()==0 and l.xp==0 and l.gear.is_empty() and c.known==[0,3] and l.served==0,"01 clean progression")
+	check(l.day==1 and not l.closed and s.screen=="" and c.stock.is_empty(),"01 auto stock")
+	check(l.cash()==0 and l.xp==0 and l.gear.is_empty() and c.known.is_empty() and l.served==0,"01 clean progression")
 	check(old.get_value("shop","day")==6 and old.has_section_key("v2","night"),"old record intact")
 	check(s.mentor.movie=="opening" and l.day==1 and l.seats==3,"first shift starts once")
 func serve_window():

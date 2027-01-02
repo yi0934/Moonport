@@ -12,7 +12,7 @@ func run():
 	s.book.set_value("shop","cash_cents",200000) # 21 menu-only shifts, no sales
 	l.random.seed=451
 	s.board(true)
-	assert(s.screen=="" and l.remaining==130. and c.stock==[0,3])
+	assert(s.screen=="" and l.remaining==130. and c.stock.is_empty())
 	assert(l.guests[0].id==6)
 	for day in range(1,22):
 		assert(day==l.day)
@@ -72,7 +72,7 @@ func run():
 			mouse(v.side_rect(1).get_center(),true)
 			assert(not 1 in c.draft)
 			c.toggle(3)
-			assert(not c.toggle(0) and c.draft==[0])
+			assert(not c.toggle(0) and c.draft.is_empty())
 		if day==3:c.toggle(2)
 		if day==12:c.toggle(1)
 		if day==15:c.toggle(4)
@@ -80,8 +80,8 @@ func run():
 		l.advance()
 		assert(s.screen=="" and not l.closed and l.day==day+1)
 		if day==1:
-			assert(c.stock==[0])
-			for k in [4,5,6,7,12,13]:
+			assert(c.stock.is_empty())
+			for k in c.SLOTS:
 				assert(not g.vessels[g.pantry.vessel(k)].visible)
 				g.pantry.pick=k
 				g.pantry.drop()
