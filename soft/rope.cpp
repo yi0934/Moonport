@@ -11,7 +11,7 @@ struct V {
 };
 constexpr int N=57*24, H=12;
 #include "tubes.h"
-static uint64_t tube_name;
+static uint64_t tube_name,upload_name;
 static void simulate(V* p);
 static GDExtensionInterfaceGetProcAddress api;
 static GDExtensionClassLibraryPtr lib;
@@ -48,6 +48,7 @@ static void call(void* mix,void*,const void*const* args,int64_t count,void* ret,
  FN(VariantDuplicate,"variant_duplicate")(args[0],ret,1);
  auto data=FN(GetVariantGetInternalPtrFunc,"variant_get_ptr_internal_getter")(type)(ret);
  auto at=FN(PackedVector3ArrayOperatorIndex,"packed_vector3_array_operator_index");
+ if(mix==&upload_name){if(at(data,N+2*VERTS))upload_tubes((V*)at(data,0));return;}
  if(mix==&tube_name){if(at(data,N+2*VERTS))tubes((V*)at(data,0));return;}
  if(mix==&fill_name){if(at(data,H+7*CAP-1))prepare_bowl((V*)at(data,0));return;}
  if(mix){if(at(data,H+7*CAP-1))mix_food((V*)at(data,0));return;}
@@ -70,6 +71,8 @@ static void init(void*,GDExtensionInitializationLevel l){
  FN(ClassdbRegisterExtensionClassMethod,"classdb_register_extension_class_method")(lib,&cls,&m);
  sn(&tube_name,"build_tubes",0);m.name=&tube_name;m.method_userdata=&tube_name;
  FN(ClassdbRegisterExtensionClassMethod,"classdb_register_extension_class_method")(lib,&cls,&m);
+ sn(&upload_name,"upload_tubes",0);m.name=&upload_name;m.method_userdata=&upload_name;
+ FN(ClassdbRegisterExtensionClassMethod,"classdb_register_extension_class_method")(lib,&cls,&m);
  sn(&grain_name,"mix_food",0);m.name=&grain_name;m.method_userdata=&grain_name;
  FN(ClassdbRegisterExtensionClassMethod,"classdb_register_extension_class_method")(lib,&cls,&m);
  sn(&fill_name,"prepare_bowl",0);m.name=&fill_name;m.method_userdata=&fill_name;
@@ -84,7 +87,7 @@ static void done(void*,GDExtensionInitializationLevel l){
  if(l!=GDEXTENSION_INITIALIZATION_SCENE)return;
  FN(ClassdbUnregisterExtensionClass,"classdb_unregister_extension_class")(lib,&cls);
  auto del=FN(VariantGetPtrDestructor,"variant_get_ptr_destructor")(GDEXTENSION_VARIANT_TYPE_STRING_NAME);
- del(&tube_name);del(&shade_name);del(&fill_name);del(&buffer_name);del(&grain_name);del(&cls);del(&method);del(&arg);del(&parent);
+ del(&upload_name);del(&tube_name);del(&shade_name);del(&fill_name);del(&buffer_name);del(&grain_name);del(&cls);del(&method);del(&arg);del(&parent);
 }
 extern "C" __declspec(dllexport) GDExtensionBool rope_init(GDExtensionInterfaceGetProcAddress a,GDExtensionClassLibraryPtr b,GDExtensionInitialization* i){
  api=a;lib=b;i->minimum_initialization_level=GDEXTENSION_INITIALIZATION_SCENE;i->initialize=init;i->deinitialize=done;return 1;

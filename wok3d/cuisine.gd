@@ -5,6 +5,7 @@ const FOOD={
 	1:[6.,18.,3.,16.],2:[6.,18.,3.,16.],3:[5.,8.,10.,13.],8:[8.,7.,4.,11.],
 	9:[12.,9.,3.,15.],10:[4.,7.,8.,9.],11:[10.,16.,1.,6.],7:[.4,5.,1.,2.]
 }
+var specs=FOOD.duplicate()
 # Only a hint is visible until the player first serves the technique.
 const CLUES=[
 	"蛋液还没凝住，试着让饭粒裹上一层金黄",
@@ -104,25 +105,25 @@ func enter(id):
 		for egg in [1,2]:
 			if egg in state and state[egg].heat<3.5:wrap=true
 	if id in FOOD:
-		var spec=FOOD[id]
+		var spec=specs[id]
 		state[id]={"heat":0.,"water":spec[2],"toast":0.,"oil":g.slick,"mixed":0.}
 		g.heat=maxf(100.,g.heat-spec[3]*(.5 if gear(8) and g.is_side(id) else 1.))
 		if id in [1,2] and g.MAIN in g.entered and g.progress<45.:wrap=true
 func fraction(id):
 	if id not in state:return 0.
-	return state[id].heat/FOOD[id][0]
+	return state[id].heat/specs[id][0]
 func difficulty():
-	return g.service.line.pressure() if g.service.mode=="order" else 0
+	return g.service.line.pressure() if g.service.mode=="order" or g.service.line.encore.replay>=0 else 0
 func texture(id):
 	if id not in state:return 0.
 	var item=state[id]
-	var window=FOOD[id][1]*(1.-.039*difficulty())*(1.35 if talent(4) else 1.)
-	return clampf(1.-maxf(0.,item.heat-FOOD[id][0]-window)/window-item.toast*.007,0.,1.)
+	var window=specs[id][1]*(1.-.039*difficulty())*(1.35 if talent(4) else 1.)
+	return clampf(1.-maxf(0.,item.heat-specs[id][0]-window)/window-item.toast*.007,0.,1.)
 func tick(dt,delta):
-	stroke(dt)
+	if not g.unattended:stroke(dt)
 	for id in state:
 		var item=state[id]
-		var water=minf(item.water,delta*FOOD[id][2]*.31)
+		var water=minf(item.water,delta*specs[id][2]*.31)
 		g.wet+=water
 		item.water-=water
 		item.heat+=delta*(1.+.06*item.oil)
@@ -130,7 +131,7 @@ func tick(dt,delta):
 		item.mixed=maxf(item.mixed,minf(1.,g.mix*.35))
 		if fraction(id)>1. and g.heat>235.:
 			item.toast+=dt*(g.heat-235.)*.06*(1.-item.oil*.5)*(1.-item.mixed*.6)
-	if catch_strikes>=0 and g.service.strikes>catch_strikes and g.clock-last_catch<=.8:together=true
+	if not g.unattended and catch_strikes>=0 and g.service.strikes>catch_strikes and g.clock-last_catch<=.8:together=true
 	if wrap and g.mix>2. and maxf(g.broken[0],g.broken[1])>.55:coated=true
 	if g.MAIN in g.entered and g.stir>.08 and g.active<0 and g.launch_t<0 and g.progress<95.:
 		g.energy+=dt*(.13+(.09 if gear(1) else 0.)+(.18 if talent(1) else 0.))
@@ -161,6 +162,8 @@ func catch_wok():
 			g.aroma+=6.
 			if g.progress<90:g.energy+=.38
 			burst+=2
+func quality_multiplier(score):
+	return .25+.75*minf(1.,score/65.)+.72*maxf(0.,(score-65.)/35.)
 func evaluate():
 	var tender=true
 	var veg=false
@@ -171,8 +174,12 @@ func evaluate():
 		if id==g.ONION:continue
 		var q=texture(id)
 		if q<.98:tender=false
-		veg=veg or id in [3,10,13,14]
-		meat=meat or id in [8,9,11]
+		var slot=g.SIDE_IDS.find(id)
+		if slot>=0:
+			var c=g.service.line.career
+			var protein=c.menu_ids[slot] in c.Market.MEAT
+			meat=meat or protein
+			veg=veg or not protein
 		if q<.98:
 			loss+=(1.-q)*12.
 			why=("鸡蛋" if id in [1,2] else g.label_for(id))+("炒软了，晚点下锅" if id in [3,10] else "偏老，晚点下锅")
@@ -242,7 +249,7 @@ func evaluate():
 		quality=mini(quality,roundi(32.*clampf(g.progress/85.,0.,1.)))
 		tags.clear()
 		why=raw+"没熟透" if raw!="" else "主食没熟透"
-	var mult=.25+.75*minf(1.,quality/65.)+.72*maxf(0.,(quality-65.)/35.)
+	var mult=quality_multiplier(quality)
 	return {"raw":raw!="" or g.progress<85,"score":quality,"mult":mult,"tags":tags,"why":why,"rank":"未熟" if g.progress<85 or raw!="" else ("绝品" if quality>=92 else ("招牌" if quality>=80 else ("家常" if quality>=60 else ("欠佳" if quality>=35 else "焦糊"))))}
 func snapshot():
 	return [state.duplicate(true),coated,last_catch,together,wrap,checkpoints.duplicate(true),catch_strikes,main_streak,best_main_streak,main_gold]

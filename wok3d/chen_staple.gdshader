@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode world_vertex_coords;
+render_mode world_vertex_coords, unshaded;
+#include "res://food_paint.gdshaderinc"
 // A shared rest mesh from the player's plate. Each wok keeps independent
 // motion and colour uniforms. UV.x is constant along each noodle.
 uniform vec4 tint : source_color = vec4(1.0);
@@ -77,7 +78,5 @@ void fragment(){
 		float free_flight=sin(3.14159265*clamp(flight/0.85,0.0,1.0));
 		occlusion=mix(occlusion,vec3(1.1),free_flight);
 	}
-	ALBEDO=COLOR.rgb*tint.rgb*occlusion;
-	ROUGHNESS=pasta?0.233:0.23;
-	SPECULAR=pasta?0.45:0.49;
+	ALBEDO=glaze_food(COLOR.rgb*tint.rgb*mix(occlusion,vec3(1.),.32), NORMAL,VIEW);
 }

@@ -2,10 +2,42 @@ extends RefCounted
 # The title shares the game's 1280 x 720 canvas. All colors, hit targets and
 # illustration coordinates use this same space, including touch input.
 const SCREEN=Rect2(0,0,1280,720)
-const HARBOR=preload("res://title/harbor.png")
-const SUPPER=preload("res://title/supper.png")
-const MARK=preload("res://title/moonport.png")
-const ICONS=preload("res://title/icons.png")
+# Decode the storefront and title illustrations while the kitchen is built.
+const ART_PATHS=[
+	"res://title/harbor.png",
+	"res://title/supper.png",
+	"res://title/moonport.png",
+	"res://title/icons.png",
+	"res://title/after_hours.png",
+	"res://title/market_fresh.png",
+	"res://title/market_more.png",
+	"res://title/wares.png",
+]
+static var HARBOR:Texture2D
+static var SUPPER:Texture2D
+static var MARK:Texture2D
+static var ICONS:Texture2D
+static var COUNTER:Texture2D
+static var FRESH:Texture2D
+static var MORE:Texture2D
+static var WARES:Texture2D
+
+static func begin_art():
+	if HARBOR:return
+	for path in ART_PATHS:
+		ResourceLoader.load_threaded_request(path,"Texture2D")
+
+static func finish_art():
+	if HARBOR:return
+	HARBOR=ResourceLoader.load_threaded_get(ART_PATHS[0])
+	SUPPER=ResourceLoader.load_threaded_get(ART_PATHS[1])
+	MARK=ResourceLoader.load_threaded_get(ART_PATHS[2])
+	ICONS=ResourceLoader.load_threaded_get(ART_PATHS[3])
+	COUNTER=ResourceLoader.load_threaded_get(ART_PATHS[4])
+	FRESH=ResourceLoader.load_threaded_get(ART_PATHS[5])
+	MORE=ResourceLoader.load_threaded_get(ART_PATHS[6])
+	WARES=ResourceLoader.load_threaded_get(ART_PATHS[7])
+
 const MILK=Color("fff1cd")
 const GOLD=Color("ffcb77")
 const SEA=Color("102439")

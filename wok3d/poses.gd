@@ -5,6 +5,7 @@ var ending=false
 func _initialize():
 	g=load("res://main.tscn").instantiate()
 	g.sandbox=true
+	g.review_grip=true
 	root.add_child.call_deferred(g)
 func snap(i):
 	await RenderingServer.frame_post_draw

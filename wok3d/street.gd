@@ -78,7 +78,25 @@ func _init(game):
 	for j in [-1,1]:neon(rail,Vector3(j*1.23,-.18,.38),Vector3(.21,.09,.03),"ff7060")
 	for i in 6:block(view,Vector3(0,.002,-1.1*i),Vector3(36,.01,.027),"392d49")
 var annex
+var waiting=[]
+var idle={}
+func retire(a):
+	var id=a.guest.id
+	if idle.has(id):
+		a.node.queue_free()
+		return
+	a.node.visible=false
+	a.guest=null
+	idle[id]=a
+
+# Build at most one future walk-in per frame, except after a large time step.
+func prepare_walk():
+	while waiting.size():
+		spawn(waiting.pop_front())
+		if waiting.is_empty() or waiting[0].time<0.:break
+
 func reset():
+	waiting.clear()
 	if is_instance_valid(annex):annex.queue_free()
 	annex=group(view)
 	var gear=g.service.line.gear
@@ -100,21 +118,62 @@ func reset():
 			sign.text="招\n牌"
 			sign.position=Vector3(x,1.41,-1.48)
 
-	for a in actors:a.node.queue_free()
+	for a in actors:retire(a)
 	actors.clear()
+# Carry Xiaoman’s rabbit hair clip, red scarf and yellow satchel into her
+# speaking shots, where she uses the articulated cast instead of the queue art.
+func school_uniform(head,body,hair):
+	for j in range(2):
+		ball(head,-.386+.056*j,.312,.375,.024,.083,.021,"ffdda8").rotation.z=.33
+		ball(head,-.387+.056*j,.324,.39,.012,.053,.011,"ee9787").rotation.z=.33
+	for d in [-1,1]:
+		var knot=Vector3(d*.49,.294,-.083)
+		ball(head,knot.x,knot.y,knot.z,.103,.11,.113,"d92d29")
+		ball(head,d*.568,.405,-.052,.066,.137,.037,"ec4333").rotation.z=-d*.59
+		ball(head,d*.639,.113,-.124,.169,.306,.179,hair).rotation.z=d*.27
+		ball(head,d*.648,-.073,-.136,.146,.225,.14,hair).rotation.z=-d*.51
+		ball(head,d*.561,-.201,-.137,.083,.142,.085,hair).rotation.z=-d*.64
+		ball(head,d*.633,.181,.045,.113,.017,.012,"915146").rotation.z=d*.28
+		ball(head,d*.459,.086,.211,.088,.238,.121,hair).rotation.z=.16*d
+		ball(head,d*.38,.383,.306,.088,.018,.04,"825047").rotation.z=-.48*d
+		ball(body,d*.11,1.103,.274,.071,.204,.053,"c52b29").rotation.z=-d*.97
+		ball(body,d*.067,.863,.313,.052,.156,.034,"d6382e").rotation.z=d*.35
+		ball(body,d*.211,1.019,.219,.054,.237,.041,"ffb329")
+	ball(head,-.336,.224,.401,.086,.071,.036,"fff0cb")
+	for d in [-1,1]:ball(head,-.336+d*.032,.226,.436,.009,.012,.005,hair)
+	ball(head,-.336,.205,.438,.011,.008,.007,"f56e6e")
+	ball(body,0,.969,.317,.076,.065,.041,"b11c2d")
+	g.disc(body,Vector3(0,.591,0),.417,.16,"293652",.344).scale.z=.74
+
 func spawn(a):
 	var id=a.id
+	if idle.has(id):
+		var actor=idle[id]
+		idle.erase(id)
+		actor.guest=a
+		actor.exit=-1.
+		actor.happy=false
+		actor.tasting=false
+		actor.bag.visible=false
+		actor.bag.scale=Vector3.ONE
+		actor.node.visible=true
+		actors.append(actor)
+		return
 	var n=group(view)
 	var skin=["ffc49b","ffbc8c","ffd5ab","da926f"][id%4]
 	if id in [3,20,21,23,26]:skin="85e9dc"
 	var hair=["392336","663836","392739","192840","9b4e30","382331","4a2935"][id%7]
 	if id in [0,11,17,22]:hair="dccec0"
 	var coat=["ca4854","228e92","ffc13f","6454ab","f7e5c3","5073bb","ff8a34","517077","e64e75","6dcbbd"][id%10]
+	if id==6:
+		coat="fff1cf"
+		hair="39232b"
 	var kind=g.service.line.career.kind(id)
 	if kind>0:
 		coat=["","912532","7f40a6","438bea","ad3221"][kind]
 		if kind>=3:skin="8cf4fc" if kind==3 else "ff9357"
 	var trim=["ffdf87","ffc44b","f9efe5"][id%3]
+	if id==6:trim="293654"
 	var dark="302037"
 	var shadow=ball(n,0,.02,0,.53,.013,.27,"33273f")
 	shadow.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -145,10 +204,22 @@ func spawn(a):
 		ball(head,d*.495,-.035,.069,.047,.064,.026,"ed8977")
 		var eye=group(head,Vector3(d*.192,-.043,.429))
 		eyes.append(eye)
-		ball(eye,0,0,0,.049,.079,.04,"291b2b")
-		ball(eye,-.014,.031,.036,.015,.018,.009,"ffffff")
+		if id==6:
+			eye.rotation.y=d*.35
+			eye.position.z=.419
+			eye.scale.z=.72
+			ball(eye,0,0,.007,.095,.108,.034,"fff6e2")
+			ball(eye,0,0,.034,.075,.10,.029,"2d1a25")
+			ball(eye,0,-.028,.059,.062,.061,.011,"b55a22")
+			ball(eye,0,.012,.067,.045,.065,.011,"211524")
+			ball(eye,-.024,.036,.078,.023,.025,.009,"fffdeb")
+			ball(eye,.024,-.047,.071,.013,.013,.006,"fff3ab")
+			ball(eye,d*.071,.07,.037,.058,.013,.019,hair).rotation.z=d*.38
+		else:
+			ball(eye,0,0,0,.049,.079,.04,"291b2b")
+			ball(eye,-.014,.031,.036,.015,.018,.009,"ffffff")
 		ball(head,d*.291,-.128,.371,.074,.032,.028,"f17c6e")
-		ball(head,d*.19,.077,.43,.065,.016,.016,hair).rotation.z=-d*.16
+		ball(head,d*.19,.097 if id==6 else .077,.43,.065,.016,.016,hair).rotation.z=-d*.06 if id==6 else -d*.16
 		if id in [2,5,7,11,12,17,21,23]:
 			var rim=TorusMesh.new()
 			rim.inner_radius=.135
@@ -166,14 +237,15 @@ func spawn(a):
 	g.disc(body,Vector3(0,1.195,0),.282,.143,trim,.247)
 	for j in 3:ball(body,0,.749+j*.135,.274,.028,.028,.024,trim)
 	if id in [6,13,19,25,28]:
-		ball(body,0,.969,-.256,.422,.437,.22,"904532")
+		ball(body,0,.969,-.256,.422,.437,.22,"f4af29" if id==6 else "904532")
 		for d in [-1,1]:ball(body,d*.219,1.01,.198,.047,.234,.037,"683545")
 	ball(head,0,0,0,.526,.493,.466,skin)
 	ball(head,0,.122,-.087,.553,.487,.503,hair)
 	for j in 6:
 		var x=(j-2.5)*.154
 		ball(head,x,.315+.046*sin(j*1.4+id),.356-x*x*.98,.139,.179,.126,hair).rotation.z=.32*sin(id+1.)
-	if id in [1,4,6,9,10,13,18,19,25,27]:
+	if id==6:school_uniform(head,body,hair)
+	if id in [1,4,9,10,13,18,19,25,27]:
 		ball(head,0,.426,-.026,.57,.273,.515,coat)
 		ball(head,0,.357,.351,.52,.059,.335,coat)
 		ball(head,0,.505,.461,.087,.088,.026,trim)
@@ -187,12 +259,14 @@ func spawn(a):
 	bag.visible=false
 	actors.append({"meshes":n.find_children("*","MeshInstance3D",true,false),"opacity":1.,"node":n,"guest":a,"body":body,"head":head,"arms":arms,"legs":legs,"eyes":eyes,"mouth":mouth,"bag":bag,"exit":-1.,"happy":false})
 func leave(guest,happy,tasting=false):
+	waiting.erase(guest)
 	for a in actors:
 		if a.guest.token==guest.token:
 			a["tasting"]=tasting
 			a.exit=0.
 			a.happy=happy
 func update(dt):
+	prepare_walk()
 	rail.position.x=fposmod(g.clock*3.8,41.)-20.
 	for a in actors.duplicate():
 		var b=a.guest
@@ -227,7 +301,7 @@ func update(dt):
 			t=a.exit
 			if v>=1.:
 				actors.erase(a)
-				n.queue_free()
+				retire(a)
 				continue
 		n.visible=t>=0.
 		if t<0.:continue

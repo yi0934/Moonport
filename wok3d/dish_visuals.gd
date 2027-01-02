@@ -33,6 +33,7 @@ static func toast_level(brown,texture):
 	return clampf(brown*.82+(1.-texture)*.26,0.,1.)
 
 static func mesh(g,id,fold=0):
+	if id<5 and g.service.line.career.menu_ids[id]>=7:return g.service.line.career.model(id)
 	if id>=7:return g.kernel_mesh(id==7)
 	return g.food_meshes["curd"+str(fold) if id==EGG else MESHES[id]]
 
@@ -50,11 +51,9 @@ static func scale_for(id,j,a,rng):
 	return size
 
 static func surface(src,id,j):
-	var m=src.surface_get_material(j).duplicate()
-	m.roughness=[.29,.29,.32,.36,.27,.33,.35,.27,.31][id]
-	m.metallic_specular=.32
-	if id==1:m.albedo_color=Color(["fff1dc","ffb492","fc7141","d34224"][j])
-	if id==EGG:m.albedo_color=Color(["ffbe18","ffdf63","e48117"][j])
+	var m=preload("res://atelier.gd").ingredient(src.surface_get_material(j))
+	if id==1 and not src.has_meta("market_id"):m.albedo_color=Color(["fff1dc","ffb492","fc7141","d34224"][j])
+	if id==EGG:m.albedo_color=Color(["ffbc15","ffdf4a","ef8613"][j])
 	return m
 
 static func scorch(char_level,progress):
@@ -64,13 +63,13 @@ static func staple_color(noodle,progress,brown,egg,coated,soy,age):
 	var done=clampf(progress*.01,0.,1.)
 	var stain=smoothstep(0.,1.08,age)*minf(1.65,soy/.55)
 	if noodle:
-		return Color("ffe189").lerp(Color("ffbc64"),done).lerp(Color("652609"),brown)*Color.WHITE.lerp(Color("dfae76"),stain)
-	var glaze=Color("ffdf83") if coated else (Color("ffdb86") if egg else Color("fff3c0"))
-	return Color.WHITE.lerp(glaze,done).lerp(Color("603018"),brown)*Color.WHITE.lerp(Color("fedd9a"),stain)
+		return Color("ffe189").lerp(Color("ffb353"),done).lerp(Color("652609"),brown)*Color.WHITE.lerp(Color("e4aa71"),stain)
+	var glaze=Color("ffdc87") if coated else (Color("ffe6aa") if egg else Color("fff6d6"))
+	return Color.WHITE.lerp(glaze,done).lerp(Color("603018"),brown)*Color.WHITE.lerp(Color("ffdf9c"),stain)
 
 static func side_color(id,base,done,toast):
 	var raw=Color("abb0af") if id==1 else (Color("e2796e") if id==2 else base.lightened(.25))
 	return raw.lerp(base,done).lerp(Color("4b2010"),toast)
 
 static func strand_color(i):
-	return Color("fff6db").lerp(Color("cc8d57"),.27+.25*sin(i))
+	return Color("fff2cb").lerp(Color("b76330"),.28+.26*sin(i*2.37))

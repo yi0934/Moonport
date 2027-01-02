@@ -12,6 +12,7 @@ func step(n):
 		assert(g.arms[1].last_error<.001)
 func run():
 	g=load("res://main.tscn").instantiate()
+	g.review_grip=true
 	root.add_child(g)
 	g.set_process(false)
 	g.set_process_input(false)

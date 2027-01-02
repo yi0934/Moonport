@@ -13,21 +13,24 @@ func run():
 	var cash=s.line.cash()
 	var remaining=s.line.remaining
 	check(film.playing() and s.screen=="home","fresh launch")
-	check(ResourceLoader.exists(film.CLIP),"bundled opening movie")
+	check(ResourceLoader.exists(film.CLIP),"bundled opening soundtrack")
+	check(film.Panels.SHEETS.size()==6 and film.Panels.POSES.get_width()>1000,"illustrated opening and portraits")
+	for sheet in film.Panels.SHEETS:
+		check(sheet.get_width()>1500 and sheet.get_height()>800,"full storyboard spread")
 	var graphical=DisplayServer.get_name()!="headless"
 	if graphical:
-		check(film.player and film.player.is_playing(),"active video decoder")
+		check(film.player and film.player.is_playing(),"active comic soundtrack")
 		check(g.audio.midnight.stream_paused,"no competing music")
 		for i in 12:await process_frame
-		check(film.player.stream_position>0.,"video advances")
-		# The engine drives decoding independently of simulated kitchen ticks.
+		check(film.player.get_playback_position()>0.,"soundtrack advances")
+		# The engine drives playback independently of simulated kitchen ticks.
 		film.player.stop()
 		step(1)
 	else:
 		step(450)
-		check(film.playing() and not s.mentor.running,"video doesn't start service")
+		check(film.playing() and not s.mentor.running,"comic doesn't start service")
 		step(512)
-	check(not film.playing() and film.player==null and not s.mentor.running,"stop movie")
+	check(not film.playing() and film.player==null and not s.mentor.running,"stop comic")
 	check(s.book.encode_to_text()==previous and s.line.cash()==cash and s.line.remaining==remaining,"isolated playback")
 	check(g.entered.is_empty() and g.impacts==0 and g.jobs.is_empty(),"no cooking state")
 	press(KEY_R)
@@ -49,6 +52,7 @@ func run():
 	check(not film.playing() and s.screen=="home" and film.player==null,"skip during replay")
 	if s.mentor.stage:
 		var stage=s.mentor.stage
+		check(stage.arms.is_empty() and not stage.dining_table,"no archival hand rig or dialogue set in live view")
 		check(not g.audio.midnight.stream_paused and not stage.view.transparent_bg and stage.skyline.visible and not stage.sounds.fry.playing,"resume game sound and stage")
 	press(KEY_UP)
 	check(s.cursor==2,"wrap up")

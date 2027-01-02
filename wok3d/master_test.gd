@@ -56,6 +56,7 @@ func run():
 	for i in 2:
 		g.clock=42.
 		line.clear_pan()
+		g.start_hob() # Both trials start at the same temperature, without residual heat.
 		if i==1:line.gear.erase(9)
 		g.phase="cook"
 		g.add_contact(g.MAIN)

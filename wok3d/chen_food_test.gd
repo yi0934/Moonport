@@ -71,8 +71,23 @@ func run():
 	assert(s.pots[1].plate==0.)
 	s.plate_pair({1:{"noodle":true,"sides":[2,3],"soy":.31},2:{"noodle":true,"sides":[2,3],"soy":.65}})
 	assert(s.paired.get_child_count()==2)
+	var served={1:{"noodle":true,"sides":[2]},2:{"noodle":false,"sides":[3]}}
+	var plate=s.plate_displays[0]
+	s.prep_pair(served)
+	assert(is_same(s.plate_sources[0],served[1]) and not is_same(s.plate_sources[1],served[2]))
+	s.plate_pair(served)
+	assert(s.paired.get_child_count()==2 and plate==s.plate_displays[0])
+	assert(counts(plate)=={2:16} and not s.plate_displays[1].noodle)
 	s.fill_supper({"noodle":false,"sides":[5,6],"egg":true,"eggs":2})
 	assert(counts(s.supper_dish)=={5:52,7:26,8:26})
+	# Shared immutable geometry must not make two burners share cooked colours.
+	l.career.configure([7])
+	var side=l.career.stock[0]
+	var one=s.pots[0].dish.batch(side,0)
+	var two=s.pots[1].dish.batch(side,0)
+	assert(one.mm.mesh==l.career.model(side) and one.mm.mesh==two.mm.mesh)
+	assert(one.draw.material_override!=two.draw.material_override)
+	assert(one.draw.material_override==one.colors[0][0])
 	print("PASS ticket, shared grains and tubes, seven sides, egg, scallion, colour, two views, service and reuse")
 	g.queue_free()
 	await process_frame

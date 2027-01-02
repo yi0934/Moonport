@@ -52,7 +52,8 @@ func _init(host,job):
 	game.service.mode=host.service.mode
 	game.service.line.day=host.service.line.day
 	game.service.line.career.managed=host.service.line.career.managed
-	game.service.line.career.stock=host.service.line.career.stock.duplicate()
+	var menu=host.service.line.career
+	game.service.line.career.configure(menu.stock.map(func(slot):return menu.menu_ids[slot]))
 	game.service.line.career.restore()
 	game.service.line.gear=host.service.line.gear.duplicate()
 	game.service.line.perks=host.service.line.perks.duplicate()
@@ -136,7 +137,7 @@ func drag_ingredient(item,center):
 		if not game.jobs.is_empty():
 			step_id+=1
 			if item.slot==11 and ticket.style!=10:egg_wait=31
-			if item.slot in [5,7]:meat_wait=26
+			if Recipe.needs_sear(ticket,item.slot):meat_wait=26
 
 func step():
 	var g=game
@@ -216,7 +217,7 @@ func step():
 			return
 		if item.slot in g.pantry.METERED:
 			var dose=g.seasoning.target(item.slot)
-			explain("%s %s  %.2f 秒"%[g.pantry.KEY_LABELS[item.slot],g.pantry.ITEMS[item.slot],dose],"按住 Z，进入绿区松开，太早油少，太晚油多。" if item.slot==10 else item.why)
+			explain("%s %s  %.2f 秒"%[g.pantry.KEY_LABELS[item.slot],g.pantry.item_name(item.slot),dose],"按住 Z，进入绿区松开，太早油少，太晚油多。" if item.slot==10 else item.why)
 			key(g.pantry.HOTKEYS.find_key(item.slot))
 		else:drag_ingredient(item,center)
 		return
@@ -234,7 +235,7 @@ func step():
 		explain("按住空格","蓄力到金色中心再松开，别一直按住。")
 		return
 	if frames-toss_at>54:
-		explain("鼠标左右滑","盐前翻底三铲。%s"%("全程用铲，锅不离灶。" if trial==0 else "猛火点酱，出锅前收火。") if fine else "滑过锅底，快推翻起，慢推摊开。")
+		explain("鼠标左右滑",("蛋炒嫩一点，五成半到七成前淋酱。" if trial==0 else "猛火点酱，出锅前收火。") if fine else "滑过锅底，快推翻起，慢推摊开。")
 	stir(center)
 
 func hud():

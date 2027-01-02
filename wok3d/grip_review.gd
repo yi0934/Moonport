@@ -10,6 +10,7 @@ func shot(name,focus,offset):
 func run():
 	g=load("res://main.tscn").instantiate()
 	g.sandbox=true
+	g.review_grip=true
 	root.add_child(g)
 	g.set_process(false)
 	g.get_node("HUD").visible=false

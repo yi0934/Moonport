@@ -17,6 +17,11 @@ func run():
 	s.board()
 	var line=s.line
 	assert(line.level()==2 and line.gear==[1] and line.day==2 and line.found==[1,4])
+	for pair in [[0,1],[23,1],[24,2],[35,2],[71,2],[72,3],[131,3],[132,4],[192,5]]:
+		line.xp=pair[0]
+		assert(line.level()==pair[1])
+	line.xp=67
+	assert(line.order_xp(100,70)==8 and line.order_xp(50,70)==4 and line.order_xp(0,95)==0)
 	var dish={"score":74,"tags":[1,3,0]}
 	line.learn(dish,100)
 	dish.score=90

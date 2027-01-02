@@ -1,12 +1,17 @@
 extends "res://title/menu_art.gd"
 # Playable view of the very same 1280 × 720 storefront as the prologue.
-const COUNTER=preload("res://title/after_hours.png")
-const FRESH=preload("res://title/market_fresh.png")
-const BASKET=Rect2(485,132,556,448)
+const BASKET=Rect2(485,76,556,554)
+const CATEGORIES=["家常","时蔬","荤素"]
+var category=0
+func tab_rect(i):
+	return Rect2(514+170*i,151,159,44)
+func turn_page(i):
+	category=posmod(i,3)
+	l.career.wait_note=""
+	click_sound()
 const PACE=Rect2(514,504,163,51)
 const DONE=Rect2(855,504,157,51)
 const SIDES=[16,12,13,17,14,5,6]
-const WARES=preload("res://title/wares.png")
 enum Spot {FOOD, BLADE, WOK, STOVE, RACK, TILL, BOOK, SEAT}
 const FIXTURES={Spot.RACK:2,Spot.SEAT:4,Spot.STOVE:8}
 const NAMES=["明日菜篮","练习手法","研习厨艺","加装灶具","调料架","夜市商店","传承图鉴","扩建座位"]
@@ -53,7 +58,11 @@ func _init(line):
 	face.fallbacks=[g.font]
 	for points in SHAPES:shapes.append(PackedVector2Array(points))
 
+var warm_pan=false
+var warm_menu=[]
 func reset(reload=false):
+	warm_pan=false
+	warm_menu=[]
 	time=2. if reload else 0.
 	toast_left=0.
 	pointer=Vector2(-50,-50)
@@ -70,6 +79,25 @@ func back():
 
 func tick(dt):
 	time+=dt
+	# Recycle the old pan under the counter scene and refresh only changed
+	# bowls after putting the basket away. Opening itself still validates stock.
+	if time>.55 and l.career.managed and not l.insolvent():
+		# Bake one newly available ingredient per idle frame, not the entire
+		# basket on the "Done" click. Reuse the same meshes for both cooks.
+		for id in l.career.known:
+			if id>=7 and not l.career.models.has(id):
+				l.career.models[id]=l.career.Market.build(id)
+				break
+	if time>.55 and l.career.managed and not l.insolvent() and not l.panel:
+		if not warm_pan:
+			warm_pan=true
+			if g.phase!="prep" or g.noodles:
+				g.noodles=false
+				g.reset()
+		elif warm_menu!=l.career.draft:
+			warm_menu=l.career.draft.duplicate()
+			l.career.configure(warm_menu)
+			if g.station_menu!=l.career.menu_ids:g.build_station()
 	bounce=maxf(0.,bounce-dt)
 	toast_left=maxf(0.,toast_left-dt)
 
@@ -111,6 +139,7 @@ func open_prop(id):
 	click_sound()
 	if id==Spot.FOOD and l.career.managed:
 		l.career.restore()
+		category=0
 		l.panel=4
 		chosen=-1
 		return
@@ -150,7 +179,11 @@ func study_side(k=-1):
 
 func basket_item(k):
 	var c=l.career
-	if k==7 or (k in c.study_foods() and c.can_study()):
+	if k==7:
+		study_side()
+		return
+	k+=category*7
+	if k in c.study_foods() and c.can_study():
 		study_side(k)
 	elif k not in c.known and k in [5,6]:
 		open_prop(Spot.TILL)
@@ -163,6 +196,10 @@ func close_detail():
 	else:back()
 
 func basket_click(pos):
+	for i in 3:
+		if tab_rect(i).has_point(pos):
+			turn_page(i)
+			return
 	if not BASKET.has_point(pos):
 		var id=at(pos)
 		if id>=0 and id!=source:open_prop(id)
@@ -199,6 +236,7 @@ func begin_practice():
 	l.s.start("free")
 
 func end_practice():
+	l.encore.stop_retry()
 	practicing=false
 	g.keys.clear()
 	l.s.start("order")
@@ -239,6 +277,10 @@ func confirm():
 
 func click(pos):
 	pointer=pos
+	if l.insolvent():
+		if HOME.has_point(pos):l.s.menu()
+		elif REOPEN.has_point(pos):restart()
+		return
 	if scene():
 		if EXIT.has_point(pos):
 			l.s.menu()
@@ -278,7 +320,8 @@ func click(pos):
 		close_detail()
 		return
 	if l.panel==3:
-		if not Rect2(73,107,1134,528).has_point(pos):back()
+		if l.encore.RETRY.has_point(pos):l.encore.begin_retry()
+		elif not Rect2(73,107,1134,528).has_point(pos):back()
 		return
 	if GO.has_point(pos):
 		confirm()
@@ -292,6 +335,10 @@ func click(pos):
 				return
 
 func key(k):
+	if l.insolvent():
+		if k==KEY_ESCAPE:l.s.menu()
+		elif k==KEY_R:restart()
+		return
 	if k==KEY_ESCAPE:
 		if l.panel==0:l.s.menu()
 		else:close_detail()
@@ -299,11 +346,14 @@ func key(k):
 	if l.panel==4:
 		if k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_BACKSPACE]:back()
 		elif k>=KEY_1 and k<=KEY_7:basket_item(k-KEY_1)
+		elif k in [KEY_LEFT,KEY_A]:turn_page(category-1)
+		elif k in [KEY_RIGHT,KEY_D]:turn_page(category+1)
 		elif k==KEY_R:study_side()
 		elif k==KEY_TAB:l.career.toggle_pace()
 		return
 	if l.panel==3:
-		if k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_BACKSPACE]:back()
+		if k==KEY_R:l.encore.begin_retry()
+		elif k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_BACKSPACE]:back()
 		return
 	time=maxf(2.,time)
 	if k in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
@@ -389,7 +439,7 @@ func ambient():
 	if l.DOUBLE_BURNER in l.gear:
 		halo(Vector2(730,493),67.,Color("26ffe683"))
 		ui.draw_arc(Vector2(726,490),26.,0.,TAU,42,TEAL,2.,true)
-		for j in 3:ui.draw_circle(Vector2(546+26*j,481+j*1.4),4.,TEAL)
+		for j in l.hobs():ui.draw_circle(Vector2(546+26*j,481+j*1.4),4.,TEAL)
 	if l.s.mentor.enabled:
 		g.mascot.show(Vector2(139,651),126.,g.mascot.Pose.WAVE if bounce>0. else g.mascot.Pose.NAP,time,true)
 
@@ -450,6 +500,29 @@ func navigation():
 	chevron(Vector2(1202,663),1,MILK,9.)
 	chevron(Vector2(1214,663),1,AMBER,9.)
 
+const HOME=Rect2(399,411,218,55)
+const REOPEN=Rect2(662,411,218,55)
+func restart():
+	l.s.menu()
+	l.s.mentor.new_story()
+func rent_badge():
+	var due=l.rent_due()
+	var rent=l.rent_cents(due)
+	var missing=maxi(0,rent-l.wallet())
+	var paid=l.s.book.get_value("lease","day",0)==l.day
+	var title="已交房租 ¥%d"%(l.rent_cents(l.day)/100) if paid else "余额 ¥%.2f"%(l.wallet()*.01)
+	badge(Rect2(807,23,355,75),NAVY,AMBER if missing else TEAL,17)
+	text_at(title,817,52,335,19,MILK)
+	var status="差 ¥%.2f"%(missing*.01) if missing else "已备齐"
+	text_at("第 %d 天房租 ¥%d   ·   %s"%[due,rent/100,status],817,81,335,16,AMBER if missing else TEAL)
+func failure():
+	ui.draw_rect(SCREEN,Color("07131fc9"))
+	badge(Rect2(351,197,578,324),NAVY,AMBER,27,2)
+	text_at("房租不足，店铺倒闭",365,270,550,31,AMBER)
+	text_at("第 %d 天   ·   应交 ¥%d   ·   余额 ¥%.2f"%[l.day,l.rent_cents(l.day)/100,l.wallet()*.01],365,325,550,20,MILK)
+	text_at("还差 "+l.money(l.s.book.get_value("lease","short",0)),365,367,550,22,Color("ffa57c"))
+	action_button("Esc  主菜单",true,false,HOME)
+	action_button("R  重新开摊",true,false,REOPEN)
 func draw():
 	if not ui:bind(g)
 	ui.draw_texture_rect(COUNTER,SCREEN,false)
@@ -459,6 +532,10 @@ func draw():
 		var size=SCREEN.size*(1.+.21*u)
 		ui.draw_texture_rect(HARBOR,Rect2((SCREEN.size-size)*Vector2(.56,.62),size),false,Color(1.,1.,1.,1.-smoothstep(.56,1.25,time)))
 	takings()
+	if l.insolvent():
+		failure()
+		return
+	if l.career.managed and l.panel!=4:rent_badge()
 	if scene():
 		if time>=1.25:
 			for i in PINS.size():
@@ -511,11 +588,11 @@ func shop():
 	var ready=not owned and l.level()>=item[3] and l.wallet()>=item[2]*100
 	var heading="夜市商店"
 	text_at(heading,193,194,238,24,AMBER,HORIZONTAL_ALIGNMENT_LEFT)
-	text_at("Lv.%d"%l.level(),677,193,85,18,TEAL)
+	text_at("亲手交餐升级    "+l.level_progress(),458,193,310,17,TEAL)
 	coin(Vector2(809,185),13.)
 	text_at("%.2f"%(l.wallet()*.01),831,193,181,21,MILK,HORIZONTAL_ALIGNMENT_LEFT)
 	halo(Vector2(401,314),157.,Color("35d1dc63"))
-	art(id,Vector2(401,312+3.*sin(2.*time)),188.)
+	art(mini(id,l.DOUBLE_BURNER),Vector2(401,312+3.*sin(2.*time)),188.)
 	text_at(item[0],546,268,540,29,AMBER,HORIZONTAL_ALIGNMENT_LEFT)
 	text_at(item[1],546,307,540,18,MILK,HORIZONTAL_ALIGNMENT_LEFT)
 	if owned:action_button("已拥有",false)
@@ -531,7 +608,7 @@ func shop():
 		var locked=l.level()<goods[3]
 		var hot=r.has_point(pointer) or i==slot
 		badge(r,Color("6c3923") if i==slot else Color("192c3d"),AMBER if hot else Color("436073"),14,2 if hot else 1)
-		art(product,center-Vector2(0,12),74. if hot else 65.)
+		art(mini(product,l.DOUBLE_BURNER),center-Vector2(0,12),74. if hot else 65.)
 		var value="已拥有" if done else ("Lv.%d"%goods[3] if locked else "¥%d"%goods[2])
 		text_at(value,r.position.x,545,r.size.x,15,TEAL if done else (Color("abb9c1") if locked else AMBER))
 
@@ -547,7 +624,7 @@ func confirm_rect():
 	return GO
 
 func close_rect():
-	if l.panel==4:return Rect2(973,142,53,53)
+	if l.panel==4:return Rect2(973,87,53,53)
 	return Rect2(card().end.x-61,157,54,54) if compact() else CLOSE
 
 func cycle_rect(dir):
@@ -577,7 +654,7 @@ func detail():
 	badge(r.grow(-7.),Color.TRANSPARENT,Color("e2a86e54"),20)
 	text_at(title,x+53,193,286,22,AMBER)
 	halo(Vector2(x+196,276),115.,Color("ffb45359" if study else "28ffe556"))
-	art(id,Vector2(x+196,274+sin(time*2.8)*3.),135.)
+	art(id if study else mini(id,l.DOUBLE_BURNER),Vector2(x+196,274+sin(time*2.8)*3.),135.)
 	if study and chosen==0 and managed and food_count()>1:
 		for dir in [-1,1]:
 			var b=cycle_rect(dir)
@@ -597,10 +674,13 @@ func detail():
 		elif enabled:action_button("研习" if chosen==Spot.WOK else "研究",true)
 		else:action_button("返回柜台",true)
 	else:
-		text_at("Lv.%d      余额 ¥%.2f"%[l.level(),l.wallet()*.01],x+14,431,364,15,TEAL)
+		text_at("经验  %s      余额 ¥%.2f"%[l.level_progress(),l.wallet()*.01],x+14,431,364,15,TEAL)
 		var ready=id not in l.gear and l.level()>=opt[3] and l.wallet()>=opt[2]*100
 		var label="购入  %d"%opt[2]
-		if id in l.gear:label="已拥有"
+		if id in l.gear:
+			label="已拥有"
+			if id==l.DOUBLE_BURNER:label="已拥有 · 第 5 晚可扩灶"
+			if id==l.TRIPLE_BURNER:label="已拥有 · 第 7 晚可扩灶"
 		elif l.level()<opt[3]:label="需 Lv.%d  ·  ¥%d"%[opt[3],opt[2]]
 		elif not ready:label="还差 "+l.money(opt[2]*100-l.wallet())
 		action_button(label,ready,ready)
@@ -611,15 +691,21 @@ func basket():
 	badge(Rect2(BASKET.position+Vector2(0,7),BASKET.size),Color("190c19aa"),Color("341a12"),26)
 	badge(BASKET,NAVY,AMBER,26,2)
 	badge(BASKET.grow(-7.),Color.TRANSPARENT,Color("e2a86e54"),20)
-	art(18,Vector2(546,170),53.)
-	text_at("第 %d 天 · 菜篮"%c.tomorrow,588,181,243,24,MILK,HORIZONTAL_ALIGNMENT_LEFT)
-	text_at("%d / %d"%( [c.draft.size(),c.capacity()]),850,180,101,21,TEAL)
+	art(18,Vector2(546,113),53.)
+	text_at("第 %d 天 · 菜篮"%c.tomorrow,588,125,243,24,MILK,HORIZONTAL_ALIGNMENT_LEFT)
+	text_at("%d / %d"%( [c.draft.size(),c.capacity()]),850,124,101,21,TEAL)
+	for j in 3:
+		var tab=tab_rect(j)
+		var active=j==category
+		badge(tab,AMBER if active else Color("263c4a"),AMBER if active or tab.has_point(pointer) else Color("476176"),14)
+		text_at(CATEGORIES[j],tab.position.x,181,tab.size.x,18,NAVY if active else MILK)
 	var note=c.wait_note
-	for i in 8:
-		var r=side_rect(i)
+	for cell in 8:
+		var r=side_rect(cell)
+		var i=cell+category*7
 		var p=r.get_center()
 		var hot=r.has_point(pointer)
-		if i==7:
+		if cell==7:
 			badge(r,Color("784019") if research else Color("312d35"),AMBER if hot or research else Color("66523e"),17,2)
 			art(15,p-Vector2(0,12),63.)
 			if research:star(p+Vector2(31,-29),9.+sin(3.*time),AMBER)
@@ -630,9 +716,13 @@ func basket():
 		var fill=Color("105850") if picked else Color("263c4a" if known else "182b38")
 		var edge=TEAL if picked else Color("476176" if known else "304454")
 		badge(r,fill,AMBER if hot else edge,17,2)
-		art(SIDES[i],p-Vector2(0,13),76. if hot else 68.)
+		if i<7:art(SIDES[i],p-Vector2(0,13),76. if hot else 68.)
+		else:
+			var size=85 if hot else 76
+			var src=Rect2(200*cell,200*(category-1),200,200)
+			ui.draw_texture_rect_region(MORE,Rect2(p-Vector2(0,13)-Vector2.ONE*size*.5,Vector2.ONE*size),src)
 		if not known:badge(r.grow(-2),Color("07192c66"),Color.TRANSPARENT,16)
-		text_at(g.NAMES[i],r.position.x,p.y+43,116,17,MILK if known else Color("a9c1ce"))
+		text_at(c.Market.NAMES[i],r.position.x,p.y+43,116,17,MILK if known else Color("a9c1ce"))
 		var a=r.position+Vector2(97,18)
 		if picked:
 			ui.draw_circle(a,11.,TEAL)
@@ -643,7 +733,14 @@ func basket():
 				ui.draw_arc(a,5.,PI,TAU,12,MILK,2.,true)
 				badge(Rect2(a-Vector2(7,1),Vector2(14,11)),MILK,MILK,3)
 		if hot and note=="":
-			if known:note=g.NAMES[i]+"   ·   每单 +%d 元"%c.COST[i]
+			if known:
+				note=c.Market.timing(i)+"   +%d 元"%c.COST[i]
+				var other=c.Market.suggestion(i,c.draft)
+				if other<0:other=c.Market.suggestion(i,c.known)
+				if other>=0:
+					var match_pair=c.Market.pair(i,other)
+					note+="   ·   配"+c.Market.NAMES[other]+"  "+c.Market.GOAL[match_pair[3]]+" +%d 元"%(c.Market.TIP[match_pair[3]]/100)
+			elif i>=7:note=c.Market.NAMES[i]+"   ·   "+c.source(i)
 			elif i in [5,6]:note="去夜市商店选购"+g.NAMES[i]
 			elif research:note="查看"+g.NAMES[i]+"研究"
 			else:note="第 %d 晚可研究"%c.next_study()
@@ -654,6 +751,9 @@ func basket():
 	text_at(("轻松营业" if easy else "标准营业")+("  ⇄" if c.tomorrow>3 else ""),514,537,163,17,TEAL if easy else MILK)
 	text_at(l.stamp(l.duration(c.tomorrow)),683,537,164,18,AMBER)
 	action_button("完成",true,false,DONE)
+	var names=PackedStringArray()
+	for k in c.draft:names.append(c.Market.NAMES[k])
+	text_at("已选   "+"  ·  ".join(names),502,602,521,18,TEAL)
 
 func journal():
 	badge(Rect2(73,107,1134,502),NAVY,AMBER,28,2)
@@ -664,5 +764,8 @@ func journal():
 		if tag not in l.found:seen+=1
 	text_at("已发现 %d / 12     ·     已掌握 %d / 12"%[seen,l.found.size()],542,165,497,20,TEAL)
 	l.draw_book()
+	if not l.encore.last().is_empty():
+		l.encore.recap()
+		return
 	text_at("匹配 100%% 且品质 ≥%d 分，每项每天记一次   ·   最后一次需 ≥%d 分"%[l.STUDY_SCORE,l.FINAL_SCORE],92,578,1096,17,TEAL)
 

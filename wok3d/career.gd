@@ -16,8 +16,42 @@ var picked_name=""
 const STUDY_PERIOD=3
 const STARTERS=[0,3]
 const SLOTS=[3,4,5,6,7,12,13]
-const COST=[2,9,10,2,5,6,7]
-const LEVEL=["街坊","精品","稀有","冰晶","熔岩"]
+const Market=preload("res://market_food.gd")
+const COST=Market.COST
+var menu_ids=[0,1,2,3,4,5,6]
+var models={}
+func model(slot):
+	var id=menu_ids[slot]
+	if not models.has(id):models[id]=Market.build(id)
+	return models[id]
+func on_menu(id):
+	return id in stock and menu_ids[id]==id
+func configure(ids):
+	# Persist catalog IDs, keep stable bowl/drag IDs during a whole shift.
+	var mapping=[0,1,2,3,4,5,6]
+	var free=[0,3,2,4,1]
+	for k in ids:free.erase(k)
+	for k in ids:
+		if k<7:continue
+		var best=2 if k in Market.EARLY else (0 if k in Market.LATE else 4)
+		var slot=best if best in free else free[0]
+		mapping[slot]=k
+		free.erase(slot)
+	stock=[]
+	for k in ids:stock.append(mapping.find(k))
+	if menu_ids==mapping:return
+	menu_ids=mapping
+	g.chef.specs=g.chef.FOOD.duplicate()
+	for j in 5:
+		if mapping[j]>=7:g.chef.specs[g.SIDE_IDS[j]]=Market.PROFILE[mapping[j]-7]
+	if s.mentor and s.mentor.stage:
+		var supplies=s.mentor.stage.supplies
+		for slot in supplies.keys():
+			if slot in SLOTS:
+				supplies[slot][0].queue_free()
+				supplies[slot][1].queue_free()
+				supplies.erase(slot)
+const LEVEL=["街坊","精品","表演","炒面","猛火"]
 const BADGE=["","金筷","星勺","霜花","赤焰"]
 const BONUS=[0,12,18,23,26]
 const LABEL=["食材研究","手法训练","厨艺研习"]
@@ -35,6 +69,8 @@ func restore():
 	if 6 in gear:known.append(6)
 	tokens=s.book.get_value("study","tokens",[]).duplicate()
 	tomorrow=maxi(1,s.book.get_value("shop","day",1))
+	for k in range(7,Market.NAMES.size()):
+		if tomorrow>=Market.FIRST_DAY[k]:known.append(k)
 	relaxed=tomorrow>3 and s.book.get_value("study","relaxed",false)
 	draft=[]
 	for k in s.book.get_value("study","stock",STARTERS):
@@ -57,7 +93,7 @@ func save_plan():
 	wait_note=""
 	return true
 func toggle(k):
-	if not l.closed or not managed:return false
+	if not l.closed or not managed or l.insolvent():return false
 	if k not in known:
 		wait_note="还没解锁 · "+source(k)
 		return false
@@ -81,11 +117,11 @@ func prepare():
 	l.closed=false
 	s.mode="free"
 	s.screen=""
-	if g.previous_slots!=g.counter.places() or g.noodles or g.phase!="prep" or not g.entered.is_empty():
+	configure(draft)
+	if g.station_menu!=menu_ids or g.previous_slots!=g.counter.places() or g.noodles or g.phase!="prep" or not g.entered.is_empty():
 		g.noodles=false
 		g.reset()
-	stock=draft.duplicate()
-	s.book.set_value("study","stock",stock.duplicate())
+	s.book.set_value("study","stock",draft.duplicate())
 	s.book.set_value("study","relaxed",relaxed)
 	var new_story=s.book.get_value("shop","day",1)==0
 	if new_story:s.book.set_value("shop","day",1)
@@ -98,6 +134,7 @@ func prepare():
 	l.open()
 	g.get_node("HUD/Panel").queue_redraw()
 func source(k):
+	if k>=7 and k<Market.NAMES.size():return "第 %d 天到货"%Market.FIRST_DAY[k]
 	if k in [5,6]:return "夜市商店"
 	return "每三晚研究"
 func usable(k):
@@ -128,7 +165,7 @@ func study_night():
 func next_study():
 	return l.day+STUDY_PERIOD-l.day%STUDY_PERIOD
 func can_study():
-	return managed and study_night() and l.picked<0
+	return managed and study_night() and l.picked<0 and not l.insolvent()
 func pick(i):
 	if i not in [0,1,2] or not can_study():return
 	var choice=choices()[i]
@@ -147,7 +184,7 @@ func pick(i):
 	l.store()
 	l.persist_close()
 func boost(n):
-	return managed and s.mode=="order" and s.book.get_value("study","boost",[])==[l.day,n]
+	return managed and (s.mode=="order" or l.encore.replay>=0) and s.book.get_value("study","boost",[])==[l.day,n]
 func kind(id):
 	return l.requests.get(id,{}).get("kind",0)
 func award(n):

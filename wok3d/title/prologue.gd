@@ -1,9 +1,9 @@
 extends RefCounted
-# A self-contained movie with its own stereo mix. The service screen remains
-# "home" throughout, so no menu actions or kitchen simulation can run behind it.
-const CLIP="res://title/first_light.ogv"
+# The prologue follows the original 16 s stereo mix, with no video decoder.
+const Panels=preload("res://title/panels.gd")
+const CLIP="res://title/arrival.ogg"
 const DURATION=16.
-var player:VideoStreamPlayer
+var player:AudioStreamPlayer
 var time=0.
 var elapsed=0.
 var active=false
@@ -19,57 +19,36 @@ func start(s):
 	s.g.audio.fry.volume_db=-80.
 	time=0.
 	elapsed=0.
-	if not ResourceLoader.exists(CLIP):
-		push_warning("No opening movie available, opening main menu")
-		return
+	var cold=not s.mentor.stage
 	s.mentor.warm_stage()
 	was_paused=s.g.audio.midnight.stream_paused
 	s.g.audio.midnight.stream_paused=true
 	active=true
 	if DisplayServer.get_name()=="headless":return
-	var hud=s.g.get_node("HUD")
-	player=VideoStreamPlayer.new()
-	player.name="FirstLight"
-	player.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	player.expand=true
-	player.stream=load(CLIP)
-	hud.add_child(player)
-	hud.move_child(player,0)
-	player.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if cold:
+		s.mentor.stage.view.render_target_update_mode=SubViewport.UPDATE_ONCE
+		s.g.service.line.street.view.render_target_update_mode=SubViewport.UPDATE_ONCE
+		RenderingServer.force_draw(false)
+		s.g.service.line.street.view.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
+	player=AudioStreamPlayer.new()
+	player.stream=preload(CLIP)
 	player.volume_db=-4.5
-	player.tree_exiting.connect(release_decoder.bind(weakref(player)),CONNECT_ONE_SHOT)
+	s.g.add_child(player)
 	player.play()
-	if not player.is_playing():finish(s)
-
-func release_decoder(node):
-	# A window can also be closed without ever reaching the last frame.
-	var leaving=node.get_ref()
-	if leaving and leaving.stream:
-		leaving.stop()
-		leaving.stream=null
 
 func finish(s):
 	if not active:return
 	active=false
 	if player:
-		player.hide()
 		player.stop()
-		player.stream=null
 		player.queue_free()
 		player=null
 	s.g.audio.midnight.stream_paused=was_paused
 
 func advance(s,dt):
 	elapsed+=dt
-	if not player:
-		time=elapsed
-		if elapsed>=DURATION:finish(s)
-		return
-	time=player.stream_position
-	# Trust the decoder for the end of the movie, with a timeout for stalled playback.
-	if time>=DURATION or not player.is_playing() or elapsed>DURATION+1.:
-		finish(s)
+	time=player.get_playback_position() if player else elapsed
+	if time>=DURATION or (player and not player.playing) or elapsed>DURATION+1.:finish(s)
 
 func draw(a,_s):
-	if not player or time<=.0:
-		a.ui.draw_rect(a.SCREEN,Color.BLACK)
+	Panels.opening(a.ui,time)

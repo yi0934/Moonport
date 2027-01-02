@@ -38,9 +38,14 @@ func places(order=[]):
 		if row==1 and order.size()>12 or row==0 and order.size()>13:
 			x=3.76+(i%4 if i<12 else 4)*1.245
 		var pos=g.shelf_slot(x,.46 if k in [10,1] else (.33 if k==11 else .36),row)
+		var space=.31
+		if g.burners.arranged:
+			var columns=5 if (row==1 and order.size()>12 or row==0 and order.size()>13) else 4
+			pos=g.burners.shelf(g,i%4 if i<12 else 4,row,columns)
+			space*=58./g.burners.ppu()
 		if k==11:
-			results[1]=pos-Vector3.RIGHT*.31
-			results[2]=pos+Vector3.RIGHT*.31
+			results[1]=pos-Vector3.RIGHT*space
+			results[2]=pos+Vector3.RIGHT*space
 		else:results[[5,6,7,3,8,9,10,11,4,12,0,1,13,14][k]]=pos
 	return results
 # The usual drag is immediate. Holding still first gives the counter
@@ -71,7 +76,7 @@ func ids(k):
 
 func center(k):
 	var list=ids(k)
-	return g.cam.unproject_position((g.storage[list[0]].origin+g.storage[list.back()].origin)*.5)
+	return g.project((g.storage[list[0]].origin+g.storage[list.back()].origin)*.5)
 
 func target(p):
 	cursor=p
@@ -106,8 +111,8 @@ func tick(dt):
 	var follow=1.-exp(-dt*26.)
 	var selected=ids(candidate)
 	var aim=Vector2(clampf(cursor.x,25.,1255.),clampf(cursor.y-24.,55.,660.))
-	var depth=g.cam.to_local(g.storage[selected[0]].origin).z
-	var world=g.cam.project_position(aim,-depth*.82)
+	var depth=g.cam.to_local(g.to_global(g.storage[selected[0]].origin)).z
+	var world=g.to_local(g.cam.project_position(aim,-depth*.82))
 	var mid=(g.storage[selected[0]].origin+g.storage[selected.back()].origin)*.5
 	for k in initial:
 		for id in ids(k):
@@ -124,7 +129,8 @@ func align_rice():
 	# The rice grains live outside the crockery hierarchy. Only follow a
 	# bowl on the shelf. Never touch a grain already in the wok.
 	if g.noodles and is_instance_valid(g.spare_rice):
-		g.spare_rice.transform=g.vessels[g.OTHER].transform.scaled_local(Vector3.ONE*.79)
+		var local=g.food.transform.affine_inverse() if g.burners.arranged else Transform3D.IDENTITY
+		g.spare_rice.transform=(local*g.vessels[g.OTHER].transform).scaled_local(Vector3.ONE*.79)
 	elif g.rice and not g.MAIN in g.entered and g.active!=g.MAIN:
 		g.rice.draw.transform=(g.food.transform.affine_inverse()*g.vessels[g.MAIN].transform).scaled_local(Vector3.ONE*.79)
 
@@ -145,7 +151,9 @@ func finish(commit):
 		g.mouse_cook.dragging=-1
 		g.mouse_cook.hover=-1
 		g.mouse_cook.release_spoon()
-		if changed:g.pantry.message("备菜台已换位")
+		if changed:
+			g.burners.sync_layout(g)
+			g.pantry.message("备菜台已换位")
 	disarm()
 
 func input(e):
@@ -185,9 +193,9 @@ func draw():
 	g.box(0,613,1280,107,"251927",0)
 	var text="拖到想放的位置"
 	if ok:
-		text="松开把"+g.pantry.ITEMS[candidate]+"放在这里"
+		text="松开把"+g.pantry.item_name(candidate)+"放在这里"
 		if g.service.line.career.usable(destination):
-			text="松开交换   "+g.pantry.ITEMS[candidate]+"  ↔  "+g.pantry.ITEMS[destination]
+			text="松开交换   "+g.pantry.item_name(candidate)+"  ↔  "+g.pantry.item_name(destination)
 	elif destination<0:text="松开取消换位"
 	g.t(15,659,1250,text,24,"ffda89")
 	g.t(15,693,1250,"已暂停   ·   拖出备菜台或按 Esc 取消",16,"94e8ce")

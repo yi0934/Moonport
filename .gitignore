@@ -49,3 +49,7 @@ __pycache__/
 *.pyc
 /*.png
 /growth/
+
+# Retired opening video (kept locally for reference)
+/wok3d/title/first_light.ogv
+/wok3d/title/first_light.ogv.uid

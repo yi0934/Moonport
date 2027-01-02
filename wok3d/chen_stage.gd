@@ -2,6 +2,9 @@ extends RefCounted
 # A separate pass keeps the four burners in view without replacing the player's pan.
 var g
 var view
+var theatre
+var inset
+var inset_cam
 var scene
 var skyline
 var cam
@@ -33,6 +36,8 @@ var show_food=true
 var open_book
 var dining_table
 var paired
+var plate_displays=[null,null]
+var plate_sources=[null,null]
 var start_x=0.
 var prev_idx=-1
 var prev_age=0.
@@ -81,7 +86,7 @@ func _init(game):
 	g=game
 	view=SubViewport.new()
 	view.own_world_3d=true
-	view.size=Vector2i(512,288)
+	view.size=Vector2i(1280,720)
 	view.msaa_3d=Viewport.MSAA_2X
 	g.add_child(view)
 	scene=node(view)
@@ -97,16 +102,31 @@ func _init(game):
 	cam=Camera3D.new()
 	scene.add_child(cam)
 	cam.fov=30.
+	# Both lenses see the same set. Only the active viewport renders.
+	# Keep their attachments resident across the story / shift cut.
+	theatre=view
+	inset=SubViewport.new()
+	inset.size=Vector2i(352,198)
+	inset.msaa_3d=view.msaa_3d
+	inset.world_3d=theatre.find_world_3d()
+	inset.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	g.add_child(inset)
+	inset_cam=Camera3D.new()
+	inset_cam.fov=cam.fov
+	inset.add_child(inset_cam)
 	rng.seed=21991
 	keylight(Vector3(-4,6,2),"fff0d8",1.08)
 	keylight(Vector3(0,3,-5),"ffca8b",.64)
 	keylight(Vector3(4,4,-3),"afdbff",.34)
 	assets=StageDish.prepare(g)
 	make_shop()
-	model()
+	# Players see Chen in the drawn panel. Rig review tools may still
+	# mount the archival mesh to check the hand assets in isolation.
+	if g.review_grip:model()
+	else:chen=node(scene)
 	for i in 4:pots.append(make_pan(i))
 	mount_tools()
-	set_props()
+	if g.review_grip:set_props()
 	for k in ["perfect","serve","land","scrape","egg","flip","fry"]:
 		var player=AudioStreamPlayer.new()
 		player.stream=g.audio[k].stream
@@ -114,12 +134,14 @@ func _init(game):
 		g.add_child(player)
 		sounds[k]=player
 func set_props():
+	# Only the archived rig and plating diagnostics use the 3D dialogue set.
 	dining_table=node(scene)
 	paired=node(dining_table)
 	paired.visible=false
 	box(dining_table,Vector3(0,-.11,.23),Vector3(11,.54,2.05),"87402a")
 	for i in 10:
-		box(dining_table,Vector3(0,.182,-.68+i*.207),Vector3(11,.036,.201),["ab6136","a15837","a75930"][i%3])
+		var plank=box(dining_table,Vector3(0,.182,-.68+i*.207),Vector3(11,.036,.204),["ab6136","a15837","a75930"][i%3])
+		Atelier.paint_node(plank,Atelier.BOARD,.64)
 	box(dining_table,Vector3(0,.074,1.273),Vector3(11,.03,.045),"eca65e")
 	open_book=node(dining_table,Vector3(.21,.214,.28))
 	open_book.rotation.y=.34
@@ -146,25 +168,46 @@ func set_props():
 func fill_supper(meal):
 	var serving=meal if not meal.is_empty() else {"noodle":false,"egg":true,"soy":.55}
 	supper_dish.setup(serving,31)
-func plate_pair(orders):
-	# Snapshot each plate once, from what the two cooks actually served.
-	for old in paired.get_children():old.queue_free()
+# Each delivered dish is an immutable snapshot. Build at most one hidden
+# plate per service frame, rather than both in the first close-up frame.
+func prep_pair(orders):
 	for i in 2:
-		var meal=orders[i+1]
+		if orders.has(i+1) and not is_same(plate_sources[i],orders[i+1]):
+			set_plate(i,orders[i+1])
+			return
+func plate_pair(orders):
+	# The second dish may have arrived on the very last frame.
+	for i in 2:
+		if not is_same(plate_sources[i],orders[i+1]):set_plate(i,orders[i+1])
+func set_plate(i,meal):
+	if not dining_table:set_props()
+	if not plate_displays[i]:
 		var n=node(paired,Vector3(sides[i]*.56,.211,.24))
 		g.disc(n,UP*.056,.26,.112,"fff9e4",.508)
 		g.disc(n,UP*.11,.496,.019,"ffeecb")
 		ring(n,.118,.487,.012,"196772")
 		ring(n,.122,.455,.005,"d27838")
 		var surface=node(n,UP*.115)
-		var display=StageDish.new(g,assets,surface,i,.278)
-		display.setup(meal,i+18)
+		plate_displays[i]=StageDish.new(g,assets,surface,i,.278)
+	plate_displays[i].setup(meal,i+18)
+	plate_sources[i]=meal
 func actor(id):
 	if not cast.has(id):
 		var street=g.service.line.street
 		street.spawn({"id":id,"token":-1})
 		var a=street.actors.pop_back()
 		a.node.reparent(scene,false)
+		var tones={}
+		for mesh in a.meshes:
+			var source=mesh.material_override
+			if source is BaseMaterial3D:
+				var hue=source.albedo_color
+				if not tones.has(hue):
+					var paint=ShaderMaterial.new()
+					paint.shader=preload("res://chen_gouache.gdshader")
+					paint.set_shader_parameter("wash",hue)
+					tones[hue]=paint
+				mesh.material_override=tones[hue]
 		cast[id]=a
 		a.node.scale=Vector3.ONE*1.12
 	return cast[id]
@@ -188,7 +231,8 @@ func dialogue(k):
 	chen.rotation.z=sin(clock*2.27)*.022
 	var eating=sin(PI*smoothstep(3.63,6.73,clock)) if story=="table" and show_food else 0.
 	head.rotation=Vector3(.028+.06*cos(clock*3.)+.215*eating,.159*sin(clock*1.63)+(.27 if guest_here else 0.),.046*sin(clock*2.5))
-	smile.scale.y=.81+.42*cos(clock*16.)
+	eyes.scale.y=.06+.94*smoothstep(.0,.094,absf(fposmod(clock+.8,3.41)-1.705))
+	smile.scale.y=.8+.36*cos(clock*16.)
 	for c in cast.values():c.node.visible=false
 	if guest_here:
 		var a=actor(id)
@@ -241,8 +285,8 @@ func dialogue(k):
 		reach(0,right,grasp_frame(Vector3(-.82,.24,-.19),.08),"relaxed",.06)
 		var palm=-.13 if is_book else -.86-.52*wave
 		reach(1,left,grasp_frame(Vector3(.89,.14,-.33),palm),"rest",wave)
-	var aim=Vector3(0.,1.32,-.41)
-	var lens=Vector3(.52*sin(clock*.33),1.59,6.06-.32*smoothstep(0.,5.,clock))
+	var aim=Vector3(0.,1.449,-.41)
+	var lens=Vector3(.52*sin(clock*.33),1.59,6.61-.31*smoothstep(0.,5.,clock))
 	if story=="pair":lens=Vector3(.0,1.46,7.25)
 	paired.visible=story=="plates"
 	if paired.visible:
@@ -255,32 +299,28 @@ func dialogue(k):
 	cam.position=aim+lens
 	cam.look_at(aim)
 	sounds.fry.stop()
+const Atelier=preload("res://atelier.gd")
 func make_shop():
 	box(scene,Vector3(0,-.42,.22),Vector3(12,.22,3.2),"934129")
 	box(scene,Vector3(0,-.858,1.66),Vector3(11,.73,.19),"552433")
 	for i in 16:
-		box(scene,Vector3(0,-.291,-1.24+i*.2),Vector3(12,.04,.193),["b1693f","ae5b36","a55435"][i%3])
+		var plank=box(scene,Vector3(0,-.291,-1.24+i*.2),Vector3(12,.04,.198),["a75734","9f5432","974324"][i%3])
+		Atelier.paint_node(plank,Atelier.BOARD,.58)
 	for y in [-.3,-.53]:
 		box(scene,Vector3(0,y,1.795),Vector3(12,.033,.06),"f0ac58")
 	# Moonport skyline behind the serving hatch
 	skyline=node(scene)
-	for i in 24:
-		var px=(i-11.5)*.76
-		var h=rng.randf_range(1.55,6.)
-		var pz=rng.randf_range(-9.,-6.6)
-		box(skyline,Vector3(px,h*.5-1.6,pz),Vector3(.74,h,.84),["263255","342a53","202944"][i%3])
-		for j in 6:
-			glow(box(skyline,Vector3(px,h-1.75-j*.402,pz+.45),Vector3(rng.randf_range(.08,.67),.054,.04),["4ba6b7","a2617a","fa9e53","6e71a9"][(i+j*3)%4]),.72)
-		if i%3==0:glow(rod(skyline,Vector3(px,0,pz),Vector3(px,h-.67,pz),.023,"58dbeb"))
-	for z in [-3.46,-3.26]:
-		box(scene,Vector3(0,.03,z),Vector3(15,.75,.17),"552236")
-	for j in 13:
-		box(scene,Vector3(j*.99-6.,1.83,-3.32),Vector3(.055,4.8,.075),"5e3539")
-	for px in [-4.64,-2.89,2.89,4.64]:
-		box(scene,Vector3(px,1.5,-2.85),Vector3(.18,4.6,.2),"852c23")
-		box(scene,Vector3(px-.04,1.5,-2.73),Vector3(.015,4.6,.02),"f19b4e")
+	# Painted depth plane behind the practical bar, shared by both lenses.
+	var back=QuadMesh.new()
+	back.size=Vector2(11.6,6.53)
+	var backing=g.piece(skyline,back,Vector3(0,.13,-3.46),"ffffff")
+	backing.material_override.albedo_texture=preload("res://title/master_window.png")
+	backing.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	backing.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for d in sides:
+		box(scene,Vector3(d*7.97,.13,-3.49),Vector3(4.37,7.,.08),"3f2422")
+		box(scene,Vector3(d*5.8,.13,-3.34),Vector3(.16,7.,.21),"73432e")
 	box(scene,Vector3(0,3.5,-2.93),Vector3(14,.27,.45),"8d3625")
-	box(scene,Vector3(0,.39,-2.85),Vector3(14,.13,.41),"bc5738")
 	for j in range(-7,8):
 		var p=node(scene,Vector3(j*.735,3.75,-2.78))
 		var c="18535c" if abs(j)<4 else "932b2c"
@@ -298,9 +338,10 @@ func make_shop():
 	glow(box(scene,Vector3(0,3.091,-2.565),Vector3(11.88,.023,.022),"59d9e8"),1.25)
 	for px in [-3.7,-1.9,0.,1.9,3.7]:
 		glow(box(scene,Vector3(px,3.04,-2.69),Vector3(1.48,.028,.207),"ffb451"),1.52)
-	for px in [-4.64,-2.89,2.89,4.64]:
-		glow(box(scene,Vector3(px+.057,1.80,-2.733),Vector3(.018,2.42,.036),"5cdce7"),.95)
-	glow(box(scene,Vector3(0,.41,-2.634),Vector3(13.99,.025,.026),"ffc367"),.86)
+	var sill=box(scene,Vector3(0,-.55,-2.85),Vector3(16,.55,2.99),"62321e")
+	Atelier.paint_node(sill,Atelier.BOARD)
+	for z in [-3.39,-3.28]:
+		Atelier.paint_node(box(scene,Vector3(0,-.265,z),Vector3(16,.036,.056),"d88b37"),Atelier.BRASS)
 	# Brass hooks and a stack of blue-rimmed bowls
 	for d in sides:
 		for j in 4:
@@ -311,15 +352,21 @@ func make_shop():
 func model():
 	chen=node(scene)
 	var asset=g.model("chen",chen)
+	var paint=ShaderMaterial.new()
+	paint.shader=preload("res://chen_gouache.gdshader")
+	var outline=ShaderMaterial.new()
+	outline.shader=preload("res://chen_ink.gdshader")
+	paint.next_pass=outline
 	var list={}
 	for child in asset.get_children():
+		child.material_override=paint
 		list[child.name]=child
 	head=list.Head
 	head.position.y=1.825
 	eyes=list.Eyes;smile=list.Smile
 	eyes.reparent(head,false);smile.reparent(head,false)
 	eyes.position=Vector3(0,-.058,.731)
-	smile.position=Vector3(0,-.405,.648)
+	smile.position=Vector3(0,-.347,.727)
 	for i in 2:
 		var upper=list.Sleeve if not i else list.Sleeve.duplicate()
 		var lower=list.Forearm if not i else list.Forearm.duplicate()
@@ -337,6 +384,7 @@ func mount_tools():
 	rod(spoon,UP*.623,UP*1.09,.072,"a83f23")
 	for f in [.623,1.055]:rod(spoon,UP*f,UP*(f+.03),.076,"ffb643")
 	scoop=ball(spoon,Vector3.ZERO,Vector3(.165,.049,.184),"e0d3be")
+	Atelier.paint_node(scoop,Atelier.STEEL,3.)
 	jar=node(scene)
 	g.disc(jar,UP*.1,.085,.2,"742615",.073)
 	g.disc(jar,UP*.11,.09,.088,"ffcf74")
@@ -399,16 +447,28 @@ func pour_food(slot,right,t,amount,base):
 
 func make_pan(i):
 	var root=node(scene,Vector3(slots[i],0.,.11-.15*absf(i-1.5)))
-	g.disc(root,-UP*.16,.607,.19,"282337",.578)
+	Atelier.paint_node(g.disc(root,-UP*.16,.607,.19,"192637",.578))
 	ring(root,-.238,.604,.019,"d78841")
 	glow(ring(root,-.109,.58,.013,"49f2ff"),1.6)
+	# Three iron supports remain visible when the flame is off.
+	for j in 3:
+		var a=j*TAU/3.
+		var support=box(root,Vector3(.398*sin(a),.037,.398*cos(a)),Vector3(.067,.215,.175),"34242a")
+		support.rotation.y=a
+		Atelier.paint_node(support)
 	var fire=node(root)
-	for k in 16:
-		var a=k*TAU/16.
-		var fl=glow(g.disc(fire,Vector3(cos(a)*.528,.017,sin(a)*.528),.086,.18,"ff4716" if k%2 else "ffa633",.004),1.8)
-		fl.scale.y=.67+.29*cos(k*4.7)
-		fl.scale.z=.74
-		fl.rotation.z=cos(a)*-.34
+	var sleeve=CylinderMesh.new()
+	sleeve.radial_segments=64
+	sleeve.cap_top=false
+	sleeve.cap_bottom=false
+	sleeve.height=.305
+	sleeve.top_radius=.565
+	sleeve.bottom_radius=.535
+	var gas=g.mesh_at(sleeve,fire)
+	gas.position.y=.075
+	gas.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gas.material_override=ShaderMaterial.new()
+	gas.material_override.shader=preload("res://chen_flame.gdshader")
 	var pan=node(root)
 	var mesh=SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -421,13 +481,12 @@ func make_pan(i):
 				mesh.set_normal(Vector3(-v.x*1.5,1.,-v.z*1.5).normalized())
 				mesh.add_vertex(v)
 	var iron=g.piece(pan,mesh.commit(),Vector3.ZERO,"273042")
-	iron.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED
-	iron.material_override.metallic=.55
-	ring(pan,.365,.663,.019,"e4bb80")
+	iron.material_override=Atelier.finish(Atelier.IRON,"263046",3.5)
+	Atelier.paint_node(ring(pan,.365,.663,.014,"ffb64d"),Atelier.BRASS)
 	var h=Vector3(.91,.50,-.552)
 	var a=Vector3(.533,.342,-.366)
 	rod(pan,a,a.lerp(h,.22),.07,"4c2630")
-	rod(pan,a.lerp(h,.21),h,.07,"a34b25")
+	Atelier.paint_node(rod(pan,a.lerp(h,.21),h,.07,"a34b25"),Atelier.GRIP,3.)
 	for k in [.16,.91]:rod(pan,a.lerp(h,k),a.lerp(h,k+.08),.074,"df9949")
 	var aux=ring(pan,.375,.086,.028,"363042")
 	aux.position.x=-.656
@@ -535,26 +594,30 @@ func reset(k):
 func render(k,dt,full,slow=false):
 	if current!=k:reset(k)
 	var wide=full or inspect
-	var sz=Vector2i(1280,720) if wide else Vector2i(352,198)
-	if view.size!=sz:view.size=sz
+	var lens=theatre if wide else inset
+	if view!=lens:
+		view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		view=lens
 	view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	clock=k.time
-	var talk=full and k.demo==""
+	var talk=full and k.demo=="" and g.review_grip
 	var comparison=talk and story=="plates"
 	chen.visible=not comparison
 	for arm in arms:
 		for part in arm:part.visible=not comparison
-	dining_table.visible=talk
+	if dining_table:dining_table.visible=talk
 	for p in pots:p.base.visible=not talk
 	for d in dishes:d.visible=not talk
 	for c in cast.values():c.node.visible=false
-	bowl.visible=false;sticks.visible=false
+	if bowl:
+		bowl.visible=false
+		sticks.visible=false
 	for kit in supplies.values():
 		kit[0].visible=false;kit[1].visible=false
 	if talk:
 		dialogue(k)
 		return
-	open_book.visible=false
+	if open_book:open_book.visible=false
 	var idx=k.last
 	var a=clampf(k.age/maxf(.01,k.span),0.,1.)
 	var b=k.pans[idx]
@@ -599,7 +662,7 @@ func render(k,dt,full,slow=false):
 		if idx==i:tw=force-.28*recoil
 		p.fire.visible=state.flame>0
 		p.fire.scale.y=.6+state.flame*.52+.23*sin(clock*29.+i)+2.36*force+recoil
-		p.fire.rotation.y=clock*.95
+		p.fire.rotation.y=clock*.18+i*1.66
 		p.lamp.light_energy=state.flame*.045+.36*force+maxf(0.,recoil)*1.28
 		p.rotate=lerpf(p.rotate,state.mix*.48,1.-exp(-dt*11.))
 		grains(p,state,k,stirring if i==idx else 0.,lifting if i==idx else 0.,a)
@@ -612,19 +675,23 @@ func render(k,dt,full,slow=false):
 	var step=lean*(.258+pots[idx].base.position.z)
 	chen.position=Vector3(x,.022*sin(clock*3.)+.047*walk*absf(sin(clock*15.))+.068*tw,-1.12-.11*grab-.086*tw+step)
 	chen.rotation=Vector3(.045+.052*stirring-.041*tw+.122*lean,.18*velocity,-.067*velocity+.032*sin(clock*9.)*stirring)
-	head.rotation=Vector3(.12+.09*stirring-.175*tw+.017*sin(clock*4.),.29*velocity-.076*cos(clock*3.),.047*sin(clock*3.3)+.08*tw)
-	eyes.scale.y=.07+.93*smoothstep(.0,.082,absf(fposmod(clock+.5,3.14)-1.57))
-	smile.scale.y=.73+.24*sin(clock*12.)
-	var lp=pots[idx].base.position+pots[idx].pan.transform*pots[idx].grip
-	var idle=chen.position+Vector3(.72,.514+.049*sin(clock*5.),.633)
-	var left=idle.lerp(lp,grab)
-	if k.action=="low":left=idle.lerp(Vector3(target+.59,.178,-.125),contact*w)
-	var handle_axis=pots[idx].pan.basis*pots[idx].shaft
-	var hinge=grasp_frame(Vector3(.84,.12,-.23),-.23).slerp(grasp_frame(handle_axis,-.41-.38*tw),grab)
-	var hold=k.hold if k.action=="chain" else 0.
-	var flex=fingers[1].toss_flex(hold,b.turn,b.power,exp(-maxf(.0,clock-b.jolt)*9.))
-	var support=Vector2(flex+3.4*lean+1.6*stirring,1.7*tw)*grab
-	reach(1,left,hinge,"wok",.59*(1.-grab),clampf(absf(tw),0.,1.),dt,1.,support)
+	if g.review_grip:
+		head.rotation=Vector3(.038+.075*stirring-.148*tw+.017*sin(clock*4.),.29*velocity-.076*cos(clock*3.),.047*sin(clock*3.3)+.08*tw)
+		eyes.scale.y=.07+.93*smoothstep(.0,.082,absf(fposmod(clock+.5,3.14)-1.57))
+		# At the catch he lifts his cheeks, then returns to following the pan.
+		var delight=smoothstep(.33,.9,tw)
+		eyes.scale.y*=1.-.57*delight
+		smile.scale.y=.84+.14*sin(clock*6.3)+.285*delight
+		var lp=pots[idx].base.position+pots[idx].pan.transform*pots[idx].grip
+		var idle=chen.position+Vector3(.72,.514+.049*sin(clock*5.),.633)
+		var left=idle.lerp(lp,grab)
+		if k.action=="low":left=idle.lerp(Vector3(target+.59,.178,-.125),contact*w)
+		var handle_axis=pots[idx].pan.basis*pots[idx].shaft
+		var hinge=grasp_frame(Vector3(.84,.12,-.23),-.23).slerp(grasp_frame(handle_axis,-.41-.38*tw),grab)
+		var hold=k.hold if k.action=="chain" else 0.
+		var flex=fingers[1].toss_flex(hold,b.turn,b.power,exp(-maxf(.0,clock-b.jolt)*9.))
+		var support=Vector2(flex+3.4*lean+1.6*stirring,1.7*tw)*grab
+		reach(1,left,hinge,"wok",.59*(1.-grab),clampf(absf(tw),0.,1.),dt,1.,support)
 	var sweep=sin(clock*10.)*stirring
 	var blade=Vector3(target-.08+.27*sweep,.26+.12*absf(cos(clock*10.))*stirring+.69*lifting,pots[idx].base.position.z-.025+.16*cos(clock*10.)*stirring)
 	var rest=chen.position+Vector3(-.75,.702+.052*cos(clock*4.),.81)
@@ -651,16 +718,30 @@ func render(k,dt,full,slow=false):
 	if adding and k.demo=="" and b.item>=0 and pour>.06:
 		pour_food(b.item,right,a,pour,pots[idx].base.position)
 		container=supplies[b.item][0]
-	# Both wooden handles use the closed cylindrical grip. Roll around
-	# the shaft instead of bending the wrist to compensate for its slope.
-	var tool_frame=grasp_frame(dir,.893+.35*lifting)
-	var pour_frame=container.basis*Basis(Vector3.DOWN,Vector3.LEFT,Vector3.FORWARD)
-	var swap=smoothstep(.0,.40,pour)
-	# Load as the blade moves in, soften the return, curl under lifted noodles.
-	var drive=cos(clock*10.)*stirring
-	var curl=7.6*lifting-2.8*sin(TAU*smoothstep(.27,.91,a))*float(k.action=="lift")
-	var effort=Vector2(2.*stirring+5.2*drive+curl+3.8*lean+2.5*pour,2.2*sweep-1.5*lifting)
-	reach(0,right,tool_frame.slerp(pour_frame,swap),"cup" if swap>.36 else "wok",.34*sin(swap*PI),.36*stirring,dt,1.-swap,effort*contact)
+	if g.review_grip:
+		# Both wooden handles use the closed cylindrical grip. Roll around
+		# the shaft instead of bending the wrist to compensate for its slope.
+		var tool_frame=grasp_frame(dir,.893+.35*lifting)
+		var pour_frame=container.basis*Basis(Vector3.DOWN,Vector3.LEFT,Vector3.FORWARD)
+		var swap=smoothstep(.0,.40,pour)
+		# Load as the blade moves in, soften the return, curl under lifted noodles.
+		var drive=cos(clock*10.)*stirring
+		var curl=7.6*lifting-2.8*sin(TAU*smoothstep(.27,.91,a))*float(k.action=="lift")
+		var effort=Vector2(2.*stirring+5.2*drive+curl+3.8*lean+2.5*pour,2.2*sweep-1.5*lifting)
+		reach(0,right,tool_frame.slerp(pour_frame,swap),"cup" if swap>.36 else "wok",.34*sin(swap*PI),.36*stirring,dt,1.-swap,effort*contact)
+	if not g.review_grip:
+		# Inset follows the working wok. The large panel holds all four
+		# hobs still, so the next toss never carries one out of shot.
+		follow=lerpf(follow,x,1.-exp(-dt*10.))
+		if wide:
+			cam.position=Vector3(0.,4.91,5.52)
+			cam.look_at(Vector3(0.,.38,.0))
+		else:
+			inset_cam.position=Vector3(follow,2.58,2.48)
+			inset_cam.look_at(Vector3(follow,.34,.0))
+			inset.render_target_update_mode=SubViewport.UPDATE_ONCE
+		play_audio(k,full)
+		return
 	var close=0.
 	var detail=0.
 	if wide and k.demo=="opening":
@@ -669,14 +750,18 @@ func render(k,dt,full,slow=false):
 	elif wide:close=.92
 	else:close=.81
 	follow=lerpf(follow,x,1.-exp(-dt*6.2))
-	var aim=Vector3(follow*close,1.105+.146*close-.069*detail,-.38)
+	var aim=Vector3(follow*close,1.105+.246*close-.069*detail,-.38)
 	if k.demo=="opening":aim.y-=.395*smoothstep(14.,17.4,clock)
 	cam.position=aim+Vector3(.56*sin(clock*.48)-1.46*detail,2.78-.51*close+.42*detail,8.28-1.54*close-.26*detail)
 	if k.demo=="":
 		aim.y=1.15
 		cam.position=aim+Vector3(.34*sin(clock*.46),2.96,7.25 if wide else 6.81)
 	cam.look_at(aim)
+	if not wide:inset_cam.global_transform=cam.global_transform
 	if not full and k.demo=="":view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	play_audio(k,full)
+
+func play_audio(k,full):
 	for event in k.events:
 		var snd=sounds[event[0]]
 		snd.volume_db=(-9. if full else -23.)+(-6. if event[0]=="scrape" else 0.)
@@ -688,9 +773,11 @@ func render(k,dt,full,slow=false):
 func hide():
 	view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	sounds.fry.stop()
-func overlay(ui,k):
+func overlay(ui,k,frame=Rect2(0,0,1280,720)):
 	if k.demo=="" and not inspect:return
 	var b=k.pans[k.last]
+	var scale=frame.size/Vector2(1280,720)
+	ui.draw_set_transform(frame.position,0.,scale)
 	for i in 4:
 		var p=pots[i]
 		var state=k.pans[i]
@@ -719,3 +806,4 @@ func overlay(ui,k):
 			for j in 14:
 				var v=fposmod(clock*3.+float(j)/14.,1.)
 				ui.draw_circle(src.lerp(dst,v)+Vector2((4.+2.*cos(j))*sin(PI*v),-17.*sin(PI*v)),2.5,Color("8a3219" if k.action=="soy" else "ffffff"))
+	ui.draw_set_transform(Vector2.ZERO)

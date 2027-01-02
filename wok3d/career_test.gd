@@ -9,6 +9,7 @@ func run():
 	var c=l.career
 	s.persist=false
 	s.book.clear()
+	s.book.set_value("shop","cash_cents",200000) # 21 menu-only shifts, no sales
 	l.random.seed=451
 	s.board(true)
 	assert(s.screen=="" and l.remaining==130. and c.stock==[0,3])

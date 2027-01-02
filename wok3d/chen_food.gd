@@ -73,15 +73,23 @@ func _init(game,shared,parent,index,static_size=0.):
 
 func batch(id,variant):
 	var key=id*10+variant
+	if id<5 and g.service.line.career.menu_ids[id]>=7:key+=100*g.service.line.career.menu_ids[id]
 	if groups.has(key):return groups[key]
 	var src=Food.mesh(g,id,variant)
 	var draw=MultiMeshInstance3D.new()
 	var mm=MultiMesh.new()
 	mm.transform_format=MultiMesh.TRANSFORM_3D
 	var colors=[]
-	if id==1:
+	if id==1 and not src.has_meta("market_id"):
 		mm.mesh=src
 		draw.material_override=g.prawn_finish.duplicate()
+	elif src.get_surface_count()==1:
+		# A shared market mesh can still brown independently on every stove.
+		# Avoid reading back its vertices from the renderer during a live order.
+		mm.mesh=src
+		var m=Food.surface(src,id,0)
+		draw.material_override=m
+		colors.append([m,m.albedo_color])
 	else:
 		# A separate material set for each stove keeps searing and raw colours
 		# independent. The instances within one batch share all surfaces.
@@ -159,7 +167,7 @@ func colorize(progress,char_level,soy,age):
 		if style==7 and id==1:entry=20.
 		# Approximate elapsed heat from the AI's progress rate using the same
 		# target seconds as the player. Served player dishes have measured values.
-		var seconds=g.chef.FOOD[Food.ingredient(g,id)][0]
+		var seconds=g.chef.specs[Food.ingredient(g,id)][0]
 		var f=clampf((progress-entry)/((6.45 if noodle else 5.95)*seconds),0.,1.)
 		group.draw.visible=progress>=entry or fixed
 		var texture=1.
@@ -167,11 +175,11 @@ func colorize(progress,char_level,soy,age):
 			f=condition[id].x
 			texture=condition[id].y
 		var toast=Food.toast_level(brown,texture)
-		if id==1:
+		if id==1 and group.colors.is_empty():
 			group.draw.material_override.set_shader_parameter("cooked",f)
 			group.draw.material_override.set_shader_parameter("toast",toast)
 		else:
-			for pair in group.colors:pair[0].albedo_color=Food.side_color(id,pair[1],f,toast)
+			for pair in group.colors:pair[0].albedo_color=Food.side_color(-1 if pair[0].vertex_color_use_as_albedo else id,pair[1],f,toast)
 
 func update(p,b,k,stir,lift):
 	var serving=p.plate

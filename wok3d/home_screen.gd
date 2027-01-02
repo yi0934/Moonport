@@ -30,8 +30,8 @@ func read_slot(path):
 		if not data.get_value(field[0],field[1],[]) is Array:return info
 	info.record=data
 	info.day=day
-	info.cash=cash
-	info.status="继续收摊" if info.closed else "直接开摊"
+	info.cash=cash-int(data.get_value("v2","spent",0))-int(data.get_value("lease","paid",0))
+	info.status="已倒闭" if data.get_value("lease","short",0)>0 else ("继续收摊" if info.closed else "直接开摊")
 	return info
 
 func refresh(s):

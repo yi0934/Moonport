@@ -29,7 +29,7 @@ func shortcut(key,pressed):
 		return true
 	if g.seasoning.holding>=0:return true
 	if g.pending(vessel(k)):
-		message("主食已选，退格键可撤回" if k in [8,9] else ITEMS[k]+"已下料")
+		message("主食已选，退格键可撤回" if k in [8,9] else item_name(k)+"已下料")
 	elif k in METERED:g.seasoning.start(k)
 	else:
 		pick=k
@@ -73,9 +73,13 @@ func drop():
 	g.timeout=0.
 	g.service.msg=""
 func action():
-	return "下"+ITEMS[pick] if pick>=0 else "下锅"
+	return "下"+item_name(pick) if pick>=0 else "下锅"
+func item_name(k):
+	var slot=g.service.line.career.SLOTS.find(k)
+	return g.side_name(slot) if slot>=0 else ITEMS[k]
 func protect(k):
-	if g.phase=="prep" or (guard==k and g.clock<until):
+	var idle=g.phase=="prep" and not (k==KEY_ESCAPE and g.burners.has_main())
+	if idle or (guard==k and g.clock<until):
 		guard=-1
 		return false
 	guard=k
@@ -83,7 +87,7 @@ func protect(k):
 	message("再按一次确认重来" if k==KEY_R else "再按一次确认返回菜单")
 	return true
 # One snapshot per vessel when the hand starts reaching, never per rendered frame.
-const STATE=["heat","heating","energy","progress","wet","mix","char_level","aroma","flavor","slick","slid","last_dir","sear","impacts","gold_count"]
+const STATE=["heat","heating","energy","progress","wet","mix","pairing_type","char_level","aroma","flavor","slick","slid","last_dir","sear","impacts","gold_count"]
 const SCORE=["green","strikes","perfect","run","longest","lifts","raised"]
 func remember(id):
 	var snap={"high":g.seasoning.high,"chef":g.chef.snapshot(),"id":id,"broken":g.broken.duplicate()}
@@ -128,6 +132,7 @@ func undo():
 		for key in STATE:g.set(key,snap[key])
 		for key in SCORE:g.service.set(key,snap[key])
 		g.chef.restore(snap.chef)
+		g.service.line.encore.undo()
 		g.broken=snap.broken
 		if id==g.MAIN:g.rebuild_food()
 		message("已撤回 · "+g.label_for(id))

@@ -5,6 +5,7 @@ extends "res://onboarding_test.gd"
 func verify_shifts():
 	for d in range(3,11):
 		start_day(d)
+		s.book.set_value("shop","cash_cents",50000) # queue-only simulation
 		var extra=maxi(0,15-3*(d-3))
 		check(l.closing_buffer()==extra,"closing allowance %d"%d)
 		check(l.gentle()==(d==3) and not c.relaxed,"no manual override")

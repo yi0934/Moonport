@@ -72,7 +72,7 @@ func solve(g,dt,move):
 	upper.visible=anchor.is_visible_in_tree()
 	fore.visible=upper.visible
 	if not upper.visible:return
-	wrist=anchor.global_transform*rig.wrist
+	wrist=g.to_local(anchor.global_transform*rig.wrist)
 	# Keep the grip fixed to the prop. In first person the shoulder can
 	# follow the reach below the camera, leaving both bones at full length.
 	var back=anchor.global_basis*rig.forearm_axis(wrist_load(g),dt)
@@ -89,10 +89,12 @@ func solve(g,dt,move):
 	var bend=atan2(handle_up.dot(fore.basis.x),handle_up.dot(fore.basis.y))
 	fore.rotate_object_local(Vector3.BACK,clampf(-bend*.64,-.82,.82))
 	squeeze=lerpf(squeeze,pulse,1.-exp(-dt*11.))
+var origin
 func obstacle(a,b,radius):
-	var inv=anchor.global_transform.affine_inverse()
+	var inv=anchor.global_transform.affine_inverse()*origin
 	obstacles.append([inv*a,inv*b,radius])
 func configure(g):
+	origin=g.global_transform
 	obstacles.clear()
 	if side<0:
 		obstacles.append([Vector3(-.78,0,0),Vector3(.71,0,0),.151])
@@ -104,7 +106,7 @@ func configure(g):
 		if i!=g.active or vessel.position.distance_squared_to(anchor.position)>3.8:continue
 		if i in [1,2]:
 			for half in g.shell[i-1]:
-				var h=half.global_transform
+				var h=origin.affine_inverse()*half.global_transform
 				obstacle(h*Vector3(0,.016,0),h*Vector3(0,.124,0),.214)
 		else:
 			var x=g.handle_end(i)

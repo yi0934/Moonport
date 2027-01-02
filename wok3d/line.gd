@@ -63,7 +63,7 @@ func stride():return 930./seats
 func slot_at(x):return clampi(int((x-177)/stride()),0,seats-1)
 func order_for(id):
 	return requests.get(id,{}).get("dish",s.ORDERS[id])
-func roll(id):
+func roll(id,slot=-1,fixed=false,light=false):
 	# A guest keeps this ticket until they leave. No rerolls while drawing the HUD.
 	var dish=s.ORDERS[id].duplicate(true)
 	var sides=dish[3]
@@ -72,24 +72,15 @@ func roll(id):
 	if career.managed:
 		var offered=career.stock
 		for k in sides.duplicate():
-			if k not in offered:sides.erase(k)
+			if not career.on_menu(k):sides.erase(k)
 		if sides.is_empty() and not plain:sides.append(offered[random.randi_range(0,offered.size()-1)])
 		if gentle() or (id>=s.SPECIAL and not critic(id)):sides.resize(mini(1,sides.size()))
-		# Give the opening regulars a choice of staples and use another stocked
-		# side for duplicate requests when possible. Never change challenge dishes.
-		if gentle() and not kind and not plain:
-			if serial==2 and guests.size()==2 and order_for(guests[0].id)[2]==order_for(guests[1].id)[2]:
-				dish[2]=not order_for(guests[0].id)[2]
-			var alternatives=offered.duplicate()
-			for guest in guests:
-				var other=order_for(guest.id)
-				if other[2]==dish[2] and not other[3].is_empty():alternatives.erase(other[3][0])
-			if not alternatives.is_empty() and sides[0] not in alternatives:
-				sides[0]=alternatives[random.randi_range(0,alternatives.size()-1)]
 		if kind:
 			dish[2]=kind==3
 			dish[1]="招牌"
 			sides.assign([offered[random.randi_range(0,offered.size()-1)]])
+		if slot>=0 and not fixed and id>=s.SPECIAL:
+			rotation.plan(slot,dish,kind,light)
 	var specials=[]
 	if 5 in gear and career.usable(12) and 5 not in sides:specials.append(5)
 	if 6 in gear and career.usable(13) and 6 not in sides:specials.append(6)
@@ -117,6 +108,11 @@ func roll(id):
 		if gentle() and not kind:
 			if beginner_stage()==1:pool=[0]
 			elif beginner_stage()==2:pool=[0,1]
+		if not sides.any(func(j):return career.menu_ids[j] in [0,3]):pool.erase(6)
+		if not sides.any(func(j):return career.menu_ids[j]==1):pool.erase(7)
+		if not sides.any(func(j):return career.menu_ids[j] in [2,4]):pool.erase(8)
+		if not dish[2]:pool.erase(9)
+		if dish[2]:pool.erase(10)
 		if kind:pool=Trials.STYLES.slice(kind*2-2,kind*2)
 	var preferred=g.seasoning.PREF[id]
 	if preferred in pool:pool.append(preferred)
@@ -125,6 +121,7 @@ func roll(id):
 	if pool.any(func(v):return v!=last):
 		while last in pool:pool.erase(last)
 	var style=pool[random.randi_range(0,pool.size()-1)]
+	style=encore.contrast(kind,style)
 	history[id]=style
 	var task=0
 	if not kind and not career.managed and id>=s.SPECIAL and not critic(id) and not rush(id) and id!=26 and random.randf()<minf(.55,.22+day*.05):
@@ -140,10 +137,16 @@ func task_ok(n):
 		5:return g.slick>=.999
 	return true
 
+var encore
+var rotation
+var extra_tip
 func _init(service,game):
 	s=service
 	g=game
 	career=preload("res://career.gd").new(self)
+	encore=preload("res://encore.gd").new(self)
+	rotation=preload("res://menu_rotation.gd").new(self)
+	extra_tip=preload("res://extra_tip.gd").new(self)
 	shop_view=preload("res://after_hours.gd").new(self)
 	random.randomize()
 var gear=[]
@@ -174,7 +177,7 @@ func premium(id):
 	return day>=5 and critic(id) and (id+day)%5==0
 func note_for(id):
 	var n=career.kind(id)
-	if n:return Trials.NAMES[requests[id].trial]+" · "+g.seasoning.profile(id)[0]
+	if n:return Trials.WISH[requests[id].trial]
 	if id<s.SPECIAL:return s.ORDERS[id][4][0]
 	if id==26:return "水分 34 以上  好评加 3 元"
 	if rush(id):return "加急  含加价 6 元"
@@ -235,7 +238,7 @@ func stamp(seconds):
 func restore_progress():
 	day=maxi(0,int(s.book.get_value("shop","day",1)))
 	gear=s.book.get_value("v2","gear",[]).duplicate()
-	seats=4 if 4 in gear else 3
+	seats=4 if 4 in gear or hobs()==4 else 3
 	requests.clear()
 	history=s.book.get_value("v27","history",{}).duplicate()
 	perks=s.book.get_value("v2","perks",[]).duplicate()
@@ -244,6 +247,9 @@ func restore_progress():
 	practice=s.book.get_value("v2","practice",{}).duplicate()
 	studied_today=s.book.get_value("v2","studied",[]).duplicate()
 func open():
+	encore.reset_shift()
+	rotation.reset()
+	extra_tip.reset()
 	reaction.clear()
 	closed=false
 	restore_progress()
@@ -283,13 +289,6 @@ func open():
 		if s.waves.is_empty():s.refill()
 		for group in s.waves:group.erase(6)
 		deck.append(6)
-	# Seat numbering runs left to right. The apprentice's first customer
-	# arrives immediately, even after buying the fourth seat.
-	for i in seats:
-		if s.mentor.split_shift():
-			if day==2 and i==seats-1:continue
-			arrive(seats-1 if i==0 else i-1)
-		else:arrive(i)
 	# Preparation has already built this clean pan. Only stock visibility changes.
 	if career.managed and g.phase=="prep" and not g.noodles and g.entered.is_empty():
 		preset=-1
@@ -298,6 +297,18 @@ func open():
 			g.vessels[id].visible=career.usable(k) and (k<12 or k in g.counter.available())
 	else:clear_pan()
 	s.mentor.start()
+	# The day-four choice determines who owns each seat before any arrivals.
+	if s.mentor.movie!="four":seat_opening()
+	g.burners.open()
+func seat_opening():
+	# Seat numbering runs left to right. The apprentice's first customer
+	# arrives immediately, even after buying the fourth seat.
+	for i in seats:
+		if s.mentor.split_shift():
+			if day==2 and i==seats-1:continue
+			arrive(seats-1 if i==0 else i-1)
+		else:arrive(i)
+	s.mentor.sync_seat()
 func clear_pan():
 	preset=-1
 	paid=false
@@ -317,11 +328,11 @@ func arrive(slot,duo=0):
 			if deck[i] in [17,12,26,20]:continue
 			if day==2 and s.mentor.split_shift() and (serial<seats or not s.mentor.pair) and deck[i] in [8,11]:continue
 			if not can_offer(deck[i]):continue
-			if deck[i] in [3,5] and 1 not in career.stock:continue
-			if deck[i]==2 and 2 not in career.stock:continue
-			if deck[i]==4 and 3 not in career.stock:continue
-			if deck[i]==0 and 0 not in career.stock:continue
-			if deck[i]==1 and 4 not in career.stock:continue
+			if deck[i] in [3,5] and not career.on_menu(1):continue
+			if deck[i]==2 and not career.on_menu(2):continue
+			if deck[i]==4 and not career.on_menu(3):continue
+			if deck[i]==0 and not career.on_menu(0):continue
+			if deck[i]==1 and not career.on_menu(4):continue
 		if special and deck[i]<s.SPECIAL:continue
 		if guests.any(func(a):return a.id==deck[i]):continue
 		index=i
@@ -331,25 +342,37 @@ func arrive(slot,duo=0):
 		deck.append_array(s.waves.pop_front())
 		return arrive(slot,duo)
 	var id=deck.pop_at(index)
-	var named=[-1,8,11][duo] if duo else s.mentor.opening_id(serial,slot)
+	var named=[-1,8,11][duo] if duo else s.mentor.opening_id(serial)
 	if named>=0:id=named
 	invitation=0
 	# On easy shifts leave both front seats for regulars, with one optional VIP later.
 	var invite_now=serial==2 if gentle() or day<=7 else serial%5==0
 	if not gentle() and day in [6,7] and serial==6 and remaining>35.:
 		invite_now=not guests.any(func(a):return career.kind(a.id)>0)
-	if day==3 and s.mentor.split_shift():
-		if named==17:invitation=1
-	elif career.managed and day>=3 and invite_now:
-		var n=career.featured(day) if serial in [0,2] else random.randi_range(1,mini(4,day-2))
+	# The automatic chef skips challenges. During a partnership the featured
+	# guest follows the first window order, even with a fourth seat.
+	var paired=s.mentor.split_shift()
+	if paired:invite_now=serial>=seats and slot==s.mentor.my_seat()
+	var regular=encore.regular(slot) if named<0 and not duo else -1
+	if regular>=0:
+		if invite_now and not paired:encore.postponed=serial+1
+		id=regular
+		invite_now=false
+	elif encore.postponed>0 and serial>=encore.postponed and named<0 and not paired:
+		invite_now=true
+		encore.postponed=0
+	if career.managed and day>=3 and invite_now:
+		var n=career.featured(day) if paired or serial in [0,2] else random.randi_range(1,mini(4,day-2))
 		if day==7 and serial==6:n=3
 		var vip=[-1,17,12,26,20][n]
-		if not guests.any(func(a):return a.id==vip):
+		if not (paired and requests.has(vip)) and not guests.any(func(a):return a.id==vip):
 			id=vip
 			invitation=n
 	if invitation or high_effort(id):last_demanding=serial
-	roll(id)
+	roll(id,slot,named>=0 or (serial==0 and id==6 and day==1),regular>=0)
 	s.mentor.adapt(id,duo)
+	if regular>=0:encore.make_regular(id)
+	if career.managed:rotation.remember(slot,order_for(id))
 	invitation=0
 	var patience=float(74+(id*11)%16+slot*3) if day==1 else maxf(29,62+(id*7)%10-pressure()*4)
 	if id<s.SPECIAL:patience=82.-pressure()*5.
@@ -373,32 +396,57 @@ func arrive(slot,duo=0):
 		entry=lerpf(early,entry,ramp)
 	if duo:entry=0.
 	elif s.mentor.split_shift() and s.mentor.player_slot(slot) and serial>0:entry=-1.55
+	if regular>=0:
+		patience=maxf(patience,80.)
+		entry=-.45
 	guests.append({"duo":duo,"id":id,"left":patience,"max":patience,"time":entry,"walk":1.59 if slot!=1 else 1.38,"seat":slot,"token":serial})
-	street.spawn(guests.back())
+	if career.managed and entry<0. and serial<seats:street.waiting.append(guests.back())
+	else:street.spawn(guests.back())
 	serial+=1
+# The lease is charged from spendable funds, never from the gross sales counter.
+const RENT_PERIOD=3
+func rent_due():
+	var d=day+int(closed)
+	return d+posmod(-d,RENT_PERIOD)
+func rent_cents(d):
+	return 9000 if d<=3 else mini(24000,9000+d*1000)
+func insolvent():
+	return career.managed and s.book.get_value("lease","short",0)>0
+func collect_rent():
+	if not career.managed or day%RENT_PERIOD!=0 or day<=s.book.get_value("lease","day",0):return
+	var amount=rent_cents(day)
+	var shortfall=maxi(0,amount-wallet())
+	s.book.set_value("lease","day",day)
+	s.book.set_value("lease","short",shortfall)
+	if shortfall==0:
+		s.book.set_value("lease","paid",s.book.get_value("lease","paid",0)+amount)
 func end_shift():
+	if closed:return
 	remaining=0.
 	closed=true
 	shop_view.reset()
 	finishing=false
 	s.mentor.close_night()
-	s.book.set_value("shop","day",day+1)
+	collect_rent()
+	s.book.set_value("shop","day",day if insolvent() else day+1)
 	close_day()
+	g.burners.close()
 
 func tick(dt):
 	if closed:return
 	remaining-=dt
 	if remaining<.00001:
 		# Only a started main course gets extra time. Never extend a second time.
-		if not finishing and closing_buffer()>0. and not paid and g.pending(g.MAIN) and guests.any(func(a):return a.time>=a.walk+.26):
+		if not finishing and closing_buffer()>0. and ((not paid and g.pending(g.MAIN)) or g.burners.has_main()) and guests.any(func(a):return a.time>=a.walk+.26):
 			finishing=true
 			remaining+=closing_buffer()
 		if remaining<.00001:
 			end_shift()
 			return
+	extra_tip.tick()
 	if finishing:
 		# No new tickets, and nobody leaves while the last plate is being served.
-		if g.phase=="prep" or (paid and g.clock>=reaction.until):end_shift()
+		if not g.burners.has_main() and (g.phase=="prep" or (paid and g.clock>=reaction.until)):end_shift()
 		else:street.update(dt)
 		return
 	for i in range(guests.size()-1,-1,-1):
@@ -417,12 +465,13 @@ func tick(dt):
 			if s.mentor.hold_for_pair(slot):continue
 			if not guest_at(slot):arrive(slot)
 	if s.mentor.split_shift():s.mentor.sync_seat()
+	elif g.burners.multiple():g.burners.assign_available()
 	elif guided() and g.phase=="prep" and g.seasoning.customer()<0:
 		# Suggest a waiting regular. Clicking another ticket always takes priority.
 		var next=null
 		for a in guests:
 			if a.time<a.walk+.26 or career.kind(a.id) or s.mentor.taken(a):continue
-			if not next or a.left<next.left:next=a
+			if not next or rotation.priority(a)<rotation.priority(next):next=a
 		if next:
 			focus=next.seat
 			g.seasoning.marked=next.token
@@ -434,11 +483,11 @@ func guest_at(slot):
 func guest_name(id):
 	if s.mentor.running and id==17 and day==3:return "退休校长"
 	var n=career.kind(id)
-	return ["","御膳评委","金勺侠","冰晶使者","熔岩将军"][n] if n else s.ORDERS[id][0]
+	return ["","料理评委","颠锅迷","面馆老板","夜班厨师"][n] if n else s.ORDERS[id][0]
 func recipe(id):
 	var card=order_for(id)
 	var toppings=PackedStringArray()
-	for k in card[3]:toppings.append(g.NAMES[k])
+	for k in card[3]:toppings.append(g.side_name(k))
 	var name="鸡蛋炒面" if card[2] else "鸡蛋炒饭"
 	return name if toppings.is_empty() else name+"  ·  "+" + ".join(toppings)
 
@@ -460,7 +509,7 @@ func menu_price(id):
 	var card=order_for(id)
 	var price=(12 if card[2] else 11) if career.managed else (16 if card[2] else 14)
 	for side in card[3]:
-		price+=(career.COST if career.managed else [2,7,6,2,4,6,7])[side]
+		price+=career.COST[career.menu_ids[side]] if career.managed else [2,7,6,2,4,6,7][side]
 	if id<s.SPECIAL or critic(id):price+=5
 	if rush(id):price+=6
 	if requests.get(id,{}).get("task",0):price+=4
@@ -470,18 +519,42 @@ func cash():
 	return int(s.book.get_value("shop","cash_cents",0))
 func money(cents):
 	return "%.2f 元"%(cents/100.)
-func bill(id):
+func quality_tip(score):
+	if score<85:return 0
+	return 200+(250 if 7 in perks else 0)
+func pairing(wanted):
+	# Allow one complementary side on a requested order, never a substitution.
+	if not career.managed or wanted.size() not in [1,2] or g.selected.count(true)!=2:return []
+	for j in wanted:
+		if not g.selected[j]:return []
+	var a=g.selected.find(true)
+	var b=g.selected.rfind(true)
+	if a not in career.stock or b not in career.stock:return []
+	return career.Market.pair(career.menu_ids[a],career.menu_ids[b])
+
+func pairing_hint(id):
+	var wanted=order_for(id)[3]
+	if not career.managed or wanted.size() not in [1,2]:return ""
+	var a=career.menu_ids[wanted[0]]
+	var b=career.menu_ids[wanted[1]] if wanted.size()==2 else career.Market.suggestion(a,career.draft)
+	var p=career.Market.pair(a,b)
+	if p.is_empty():return ""
+	var prefix="可加"+career.Market.NAMES[b]+"  ·  " if wanted.size()==1 else ""
+	return prefix+p[2]+"  ·  "+career.Market.GOAL[p[3]]+"  +%d 元"%(career.Market.TIP[p[3]]/100)
+
+func bill(id,dish=null):
 	var card=order_for(id)
 	var problems=PackedStringArray()
 	var matched=0
 	var total=0
 	var price=menu_price(id)
+	var pair=pairing(card[3])
 	for k in 7:
 		var wants=card[3].has(k)
 		var got=g.selected[k]
 		if wants or got:total+=1
-		if wants and got:matched+=1
-		elif wants!=got:problems.append(("少" if wants else "多")+g.NAMES[k])
+		if got and (wants or not pair.is_empty()):matched+=1
+		elif wants!=got:problems.append(("少" if wants else "多")+g.side_name(k))
 	var main=has_base(g.MAIN,id)
 	if not main:problems.insert(0,"主食不符" if g.MAIN in g.entered else "少主食")
 	# Salt and soy are already graded by seasoning.factor (presence, dose, timing).
@@ -491,11 +564,11 @@ func bill(id):
 		if has_base(k):base+=20. if total==0 else 10.
 		else:problems.append("少鸡蛋" if k==g.EGG1 else "少葱花")
 	if total>0:base+=40.*matched/total
-	var dish=g.chef.evaluate()
+	if dish==null:dish=g.chef.evaluate()
 	var special=1.
 	if id<s.SPECIAL:
 		match id:
-			0:special=minf(s.strikes/2.,1.) if g.impacts==0 else 0.
+			0:special=float(g.char_level<=5.)
 			1:special=clampf(1.-maxf(0.,g.elapsed-32.)/32.,0.,1.)
 			2:special=float(g.sear)
 			3:special=minf(1.,s.perfect/2.)
@@ -524,8 +597,7 @@ func bill(id):
 	var pct=roundi(base*(.75+.25*special)*fit)
 	if special<1.:pct=mini(pct,99)
 	var streak_bonus=1.+minf(.25,s.streak*.05) if pct==100 and dish.score>=60 else 1.
-	var tip=0
-	if dish.score>=85 and pct==100:tip=200+(250 if 7 in perks else 0)
+	var tip=quality_tip(dish.score) if pct==100 else 0
 	if id==26 and not kind and dish.score>=70 and g.wet>=34 and pct==100:tip+=300
 	if id==3 and g.gold_count>=2 and pct==100 and dish.score>=75:tip+=300
 	if 7 in gear and pct==100 and dish.score>=80:tip+=350
@@ -537,8 +609,12 @@ func bill(id):
 		tip=0
 	if success:tip+=(career.BONUS[kind]+(8 if career.boost(22) else 0))*100
 	if career.boost(20) and pct==100 and not dish.raw:tip+=300
+	var extra=career.Market.tip(pair,g) if pct==100 and fit>=1. and not dish.raw and dish.score>=60 else 0
+	var finish_tip=encore.bonus(id,pct,dish)
+	var surprise=extra_tip.bonus(id,pct,dish)
+	tip+=extra+finish_tip+surprise
 	var pay=roundi(price*pct*dish.mult*streak_bonus)+tip
-	return {"stages":stages.states,"kind":kind,"won":success,"pct":pct,"price":price,"pay":pay,"why":"、".join(problems),"dish":dish,"tip":tip,"chain":streak_bonus}
+	return {"surprise":surprise,"finish_tip":finish_tip,"combo":pair[2] if extra else "","extra":extra,"stages":stages.states,"kind":kind,"won":success,"pct":pct,"price":price,"pay":pay,"why":"、".join(problems),"dish":dish,"tip":tip,"chain":streak_bonus}
 func deliver(slot):
 	if closed or paid or g.phase!="plate":return
 	if not s.mentor.player_slot(slot):
@@ -548,8 +624,11 @@ func deliver(slot):
 	if not a or a.left<=0 or (DisplayServer.get_name()!="headless" and a.token not in drawn):
 		s.celebrate("这位已经走了，请重新选")
 		return
+	if g.burners.owner(a.token)>=0:
+		s.celebrate("客人已在 %d 号灶下单"%(g.burners.owner(a.token)+1))
+		return
 	if s.mentor.taken(a):
-		s.celebrate("这桌师傅在做，换一桌送餐")
+		s.celebrate("师傅已接手，请等右边的下一位客人")
 		return
 	if a.time<a.walk+.26:
 		s.celebrate("等顾客点完餐再送")
@@ -558,10 +637,13 @@ func deliver(slot):
 	var card=order_for(id)
 	last_bill=bill(id)
 	if s.mentor.offer_retry(a,last_bill):return
+	encore.remember(a,last_bill)
+	if career.managed:rotation.served(card)
 	s.order=id
 	s.book.set_value("shop","cash_cents",cash()+last_bill.pay)
 	var dish=last_bill.dish
-	var gain=roundi(last_bill.pct*.01*(1.+dish.score*.056))
+	var previous_level=level()
+	var gain=order_xp(last_bill.pct,dish.score)
 	if last_bill.pct==100 and dish.score>=target():daily_hits+=1
 	if last_bill.pct==100 and not dish.raw and career.managed:
 		var record=maxi(dish.score,s.book.get_value("study","best",0))
@@ -582,20 +664,27 @@ func deliver(slot):
 	paid=true
 	served+=1
 	response="%s  ·  匹配 %d%%   %s %d 分   实收 %s   经验 +%d"%[guest_name(id),last_bill.pct,dish.rank,dish.score,money(last_bill.pay),gain]
+	last_bill["promoted"]=level()>previous_level
+	if last_bill.promoted:response+="   升至 Lv.%d"%level()
 	reaction=taste(id,last_bill)
+	reaction.art=g.burners.backdrop.identity(self,id)
 	reaction.seat=slot
 	reaction.name=guest_name(id)
 	reaction.until=g.clock+1.66
 	last_bill["feedback"]=reaction.text
-	var comment=reaction.tip
+	var comment=last_bill.combo+" +"+money(last_bill.extra) if last_bill.extra else reaction.tip
 	receipt=comment+"   ·   "+(discovery if discovery!="" else "%d 星   小费 %s"%[s.marks.count(true),money(last_bill.tip)])
+	if last_bill.kind:receipt=encore.last().result
+	if last_bill.finish_tip:receipt+="  ·  金心 +4 元"
+	if last_bill.surprise:
+		receipt=extra_tip.NAMES[extra_tip.code]+" +"+money(last_bill.surprise)+("  ·  金心 +4 元" if last_bill.finish_tip else "")+"  ·  "+(discovery if discovery!="" else comment)
 	s.mentor.on_plate(a,last_bill)
 	street.leave(a,reaction.mood>=0,true)
 	guests.erase(a)
 func key(k):
 	if g.phase=="plate":
 		if k==KEY_R or paid and k in [KEY_SPACE,KEY_E,KEY_ENTER]:
-			if finishing:end_shift()
+			if finishing and not g.burners.has_main():end_shift()
 			else:clear_pan()
 		elif k in [KEY_1,KEY_2,KEY_3,KEY_4] and k-KEY_1<seats:deliver(k-KEY_1)
 		elif k in [KEY_A,KEY_LEFT,KEY_D,KEY_RIGHT]:
@@ -603,7 +692,7 @@ func key(k):
 		elif k in [KEY_SPACE,KEY_ENTER,KEY_E]:deliver(focus)
 		return true
 	if k==KEY_R:
-		if finishing:end_shift()
+		if finishing and not g.burners.has_main():end_shift()
 		else:clear_pan()
 		return true
 	if k==KEY_N and g.phase!="prep":return true
@@ -625,18 +714,36 @@ func draw():
 	var ui=g.get_node("HUD/Panel")
 	var prep=g.phase=="prep"
 	var choose=g.phase=="plate" and not paid
-	ui.draw_texture(street.view.get_texture(),Vector2.ZERO)
+	# Evaluate this plate once, then compare the same dish against each ticket.
+	var shown=g.chef.evaluate() if choose else null
+	var bills={}
+	g.burners.backdrop.queue_line(self,ui)
 	for edge in [10,1112]:g.box(edge,10,158,169,"201521e6",20)
 	g.t(10,36,158,"Esc  菜单",16)
 	var shift="最后一锅" if finishing else ("轻松营业" if gentle() else "打烊倒计时")
 	g.t(10,63,158,"第 %d 天 · %s"%[day,shift],14,s.GOLD)
 	g.t(10,102,158,stamp(remaining),33,"ff8364" if remaining<=15. else s.MINT)
 	g.t(10,132,158,"已送 %d   离开 %d"%[served,lost],15)
-	g.t(10,160,158,money(cash()-opening_cash),17,s.GOLD)
-	g.t(1108,44,160,"%.1f 秒"%g.elapsed,22,s.GOLD)
-	g.t(1108,79,160,"%d°C"%g.heat,22)
-	g.t(1108,114,160,g.fire_text(),15,s.GOLD)
-	g.t(1108,150,160,"Lv.%d  ·  连单 %d"%[level(),s.streak],16,s.MINT)
+	if career.managed:
+		var due=rent_due()
+		var price=rent_cents(due)
+		var danger=wallet()<price
+		g.t(10,153,158,"余额 ¥%.2f"%(wallet()*.01),15,s.GOLD)
+		var when="今晚" if day==due else "第%d天"%due
+		g.t(10,172,158,when+"房租 ¥%d"%(price/100),14,"ff9570" if danger else s.MINT)
+	else:g.t(10,160,158,money(cash()-opening_cash),17,s.GOLD)
+	g.t(1112,39,158,"%.1f 秒"%g.elapsed,21,s.GOLD)
+	g.t(1112,68,158,"%d°C"%g.heat,22)
+	g.t(1112,92,158,g.fire_text(),15,s.GOLD)
+	g.t(1112,117,158,"连单 %d"%s.streak,15)
+	var lv=level()
+	var base=xp_floor(lv)
+	var ratio=float(xp-base)/(xp_floor(lv+1)-base)
+	var promoted=paid and last_bill.get("promoted",false)
+	var tint=s.GOLD if promoted else s.MINT
+	g.t(1112,144,158,level_progress(),16,tint)
+	g.box(1130,154,122,6,"335062",3)
+	if ratio>0:g.box(1130,154,maxf(5.,122.*ratio),6,tint,3)
 	drawn.clear()
 	for i in seats:
 		var a=guest_at(i)
@@ -656,12 +763,16 @@ func draw():
 		ui.draw_colored_polygon(PackedVector2Array([Vector2(cx-13,y+53),Vector2(cx,y+63),Vector2(cx+13,y+53)]),Color(CREAM))
 		var title=recipe(id).replace(" + ","+").replace("  ·  "," · ")
 		g.t(x,y+22,w,title,15 if seats==4 else 18,DARK)
-		if s.mentor.taken(a):
+		var assigned=g.burners.owner(a.token)
+		if assigned>=0 and choose:
+			g.t(x,y+45,w,"%d 号灶正在炒"%(assigned+1),15,"116451")
+		elif s.mentor.taken(a):
 			g.t(x,y+45,w,"陈师傅正在掌勺",15,"116451")
 		elif choose and not s.mentor.player_slot(i):
 			g.t(x,y+45,w,"陈师傅负责",15,"116451")
 		elif choose:
-			var b=bill(id)
+			var b=bill(id,shown)
+			bills[id]=b
 			g.t(x,y+45,w,"完成度 %d%%   预计 %s"%[b.pct,money(b.pay)],14 if seats==4 else 16,"116451" if b.pct==100 else "b62f21")
 		else:
 			var p=g.seasoning.profile(id)
@@ -672,41 +783,56 @@ func draw():
 			var n=career.kind(id)
 			var txt="%d元  %s · %s"%[menu_price(id),p[0],request]
 			if n:txt=career.LEVEL[n]+" · "+request
+			elif requests[id].get("breather",false):txt="歇口气  ·  家常就好"
+			elif extra_tip.active(id):txt=p[0]+"  ·  "+extra_tip.ASK[extra_tip.code]
 			g.t(x,y+45,w,txt,mini(14,int(w/maxi(1,txt.length()))),"b62f21" if task or critic(id) or id<s.SPECIAL else "876344")
-		var width=84 if seats==4 else 107
-		g.box(x,112,width,34,"24182aea",11)
-		g.t(x,134,width,str(i+1)+" "+guest_name(id),12 if seats==4 else 15)
-		g.box(x+w-68,107,68,48,"24182aea",12)
-		g.t(x+w-68,131,68,"%d 秒"%ceili(a.left),16,"ff8364" if f<.22 else CREAM)
-		g.box(x+w-61,139,54,7,"503541",3)
-		g.box(x+w-61,139,54*f,7,"fb6645" if f<.22 else "6fe4b1",3)
+		var width=76 if seats==4 else 99
+		if assigned>=0 and not choose:
+			g.box(x,111,54,27,"17585bed",11)
+			g.t(x,130,54,"%d 号灶"%(assigned+1),14,"aeffeb")
+		g.box(x,145,width,31,"24182aea",11)
+		g.t(x,166,width,str(i+1)+" "+guest_name(id),11 if seats==4 else 14)
+		g.box(x+w-68,132,68,48,"24182aea",12)
+		g.t(x+w-68,156,68,"%d 秒"%ceili(a.left),16,"ff8364" if f<.22 else CREAM)
+		g.box(x+w-61,164,54,7,"503541",3)
+		g.box(x+w-61,164,54*f,7,"fb6645" if f<.22 else "6fe4b1",3)
 	draw_reaction()
-	g.box(0,194,1280,7,"905235",0)
-	g.box(0,200,1280,3,"e69e55",0)
+	ui.draw_line(Vector2(0,196),Vector2(1280,196),Color("ffc86e"),2.)
 	if g.phase=="cook":s.meter()
 	var tracked=g.seasoning.customer()
 	var challenge=career.kind(tracked)
 	if challenge and not choose and not paid:
-		Trials.draw(g,requests[tracked].trial,g.chef.evaluate().score,career.BONUS[challenge])
+		Trials.draw(g,requests[tracked].trial,g.chef.evaluate().score,career.BONUS[challenge]+(8 if career.boost(22) else 0))
+	if not g.burners.arranged:encore.draw_pan(tracked)
+	extra_tip.draw(tracked)
 	if g.phase=="plate" and g.clock-g.served_at>.85:
-		var result=last_bill.dish if paid else g.chef.evaluate()
+		var result=last_bill.dish if paid else shown
 		g.box(26,229,218,126,"281928ed",22)
 		g.t(26,265,218,"%s  %d 分"%[result.rank,result.score],24,s.GOLD)
 		g.t(26,299,218,"品质 × %.2f"%result.mult,18,s.MINT)
 		g.t(26,330,218,"锅气 %d   焦化 %d%%"%[g.aroma,minf(g.char_level,100.)],16)
-		if not paid:
+		if paid:
+			g.box(26,363,218,69,"281928ed",16)
+			g.t(26,390,218,reaction.name+" · "+["不满意","还不错","好评"][reaction.mood+1],16,s.GOLD)
+			g.t(26,417,218,reaction.text,mini(15,int(202./maxi(1,reaction.text.length()))),CREAM)
+		else:
 			var offer=guest_at(focus)
 			if offer and offer.time>offer.walk+.26:
-				var b=bill(offer.id)
+				var b=bills[offer.id] if bills.has(offer.id) else bill(offer.id,shown)
 				g.box(26,363,218,77,"281928ed",17)
 				g.t(26,393,218,"%d 号   连单 × %.2f"%[focus+1,b.chain],16,s.MINT)
 				g.t(26,421,218,"小费 + "+money(b.tip),16,s.GOLD)
 		if career.managed and not paid and guest_at(focus) and career.kind(guest_at(focus).id):
-			var test=bill(guest_at(focus).id)
+			var test=bill(guest_at(focus).id,shown)
 			g.box(26,451,218,80,"281928ed",16)
 			g.t(26,480,218,"挑战成功" if test.won else "挑战还差一步",16,s.GOLD)
 			g.t(26,510,218,"可以交餐" if test.won else test.why.split("、")[0],13,s.MINT)
-		elif career.managed:
+		elif not paid and guest_at(focus) and extra_tip.active(guest_at(focus).id):
+			var add=bills.get(guest_at(focus).id,{}).get("surprise",0)
+			g.box(26,451,218,80,"18584bed" if add else "281928ed",16)
+			g.t(26,481,218,extra_tip.NAMES[extra_tip.code],17,s.GOLD)
+			g.t(26,511,218,"加赏 +"+money(add) if add else "无加赏，可正常交餐",16,s.MINT)
+		elif career.managed and not paid:
 			g.box(26,451,218,80,"281928ed",16)
 			g.t(26,481,218,"冲刺 97 分" if result.score<97 else "宗师火候",17,s.GOLD)
 			g.t(26,511,218,g.chef.advice(result),14,s.MINT)
@@ -725,31 +851,37 @@ func draw():
 			g.box(1020,y,240,35,"19524aef" if tag in found else "502335ec",14)
 			g.t(1022,y+24,106,g.chef.BOOK[tag][0],17,s.GOLD)
 			g.t(1128,y+23,128,status,14,s.MINT if tag in found or tag in studied_today else CREAM)
-	g.box(0,613,1280,107,DARK,0)
+	g.box(0,613,1280,107,"0c2131",0)
+	ui.draw_line(Vector2(0,614),Vector2(1280,614),Color("69e6df"),2.)
 	if g.phase=="plate":
 		g.box(18,639,188,55,"66333b")
 		g.t(18,675,188,"退格键  回锅" if not paid else "已交餐",18)
 		g.box(1007,639,253,55,"b74123")
-		g.t(1007,675,253,"空格"+" "+(("收摊" if finishing else "下一锅") if paid else "送给 %d 号"%(focus+1)),20)
+		g.t(1007,675,253,"空格"+" "+(("收摊" if finishing and not g.burners.has_main() else "下一锅") if paid else "送给 %d 号"%(focus+1)),20)
 	else:g.draw_actions()
+	if g.burners.arranged:encore.draw_pan(tracked)
 	var line="熟度 %d%%    水分 %d    锅气 %d    焦化 %d%%    金心 %d"%[g.progress,g.wet,g.aroma,minf(100.,g.char_level),g.gold_count]
 	var hint="点客人看要求   ·   按住 Q 撒盐 / E 淋酱油   ·   绿区松开"
 	if g.seasoning.customer()>=0:
 		hint="熟度看入锅瞬间   ·   Q 盐 / E 酱油按到绿区   ·   滚轮调火"
 	if prep:
-		line="月港夜市   ·   今日目标 %d 分    图鉴 %d / 12    经验 %d / 60"%[target(),found.size(),xp%60]
+		line="月港夜市   ·   今日目标 %d 分    图鉴 %d / 12"%[target(),found.size()]
 		
 	elif g.phase=="plate":
-		if paid:line=response;hint=receipt if g.clock<reaction.get("until",0.) else last_bill.get("feedback","")+"  ·  "+receipt
+		if paid:
+			line=response
+			hint=receipt if last_bill.kind or g.clock<reaction.get("until",0.) else last_bill.get("feedback","")+"  ·  "+receipt
 		else:
 			line=("炒面" if g.noodles else "炒饭")+("  ·  鸡蛋" if has_base(g.EGG1) else "")
 			for i in 7:
-				if g.selected[i]:line+=" + "+g.NAMES[i]
+				if g.selected[i]:line+=" + "+g.side_name(i)
 			hint="点击顾客或按 1 / 2 / 3 / 4 交餐" if seats==4 else "点击顾客或按 1 / 2 / 3 交餐"
 			if s.mentor.split_shift():hint="点击最右边的顾客或按 Enter 交餐"
 			var focused=guest_at(focus)
 			if focused:
 				var missing=missing_base(focused.id)
+				for side in order_for(focused.id)[3]:
+					if not g.selected[side]:missing.append(g.side_name(side))
 				if not missing.is_empty():hint="这单还缺"+"、".join(missing)+"   ·   退格回锅或按完成度交餐"
 				elif g.physical_plate() and g.clock-g.served_at<1.1:hint="按住鼠标左右拖动，调整落盘位置"
 	elif g.timeout>0:hint=g.note
@@ -760,9 +892,15 @@ func draw():
 	if prep and guided() and tracked>=0:
 		var who="最右边 · 你掌勺" if s.mentor.split_shift() else "%d 号客人"%(focus+1)
 		line="%s   ·   %s   ·   %s"%[who,recipe(tracked),g.seasoning.profile(tracked)[0]]
+	if prep and challenge and s.mentor.split_shift():hint="T 看示范   ·   H 请师傅接手   ·   "+g.seasoning.profile(tracked)[7]
 	if prep and not challenge:
 		hint="按住 Z 倒油，绿区松开   ·   X 蛋   C 葱   F 饭   G 面   ·   拖配菜入锅"
+		if tracked>=0 and day>=2:
+			var bonus=pairing_hint(tracked)
+			if bonus!="":hint=bonus
 		if g.mouse_cook.dragging>=0:hint="拖进锅里下料   ·   原地长按可换位   ·   右键取消"
+	if g.burners.multiple() and g.phase!="plate" and not challenge and g.wind<=.01 and g.timeout<=0:
+		hint="点锅或按 1–%d 选灶   ·   拖入任一锅   ·   滚轮调火   V 保温"%g.burners.pans.size()
 	if g.clock<s.until and s.msg!="" and not paid and not hint.begins_with("焰心"):hint=s.msg
 	if finishing and not paid:
 		hint="最后一锅   ·   客人会等你，倒计时结束前记得交餐"
@@ -770,8 +908,11 @@ func draw():
 		hint="打烊前下好主食，最后一锅可多用 %d 秒"%int(closing_buffer())
 	elif remaining<=12. and not paid and g.phase!="plate":
 		hint="还有 %d 秒打烊，交到客人手里才算收入"%ceili(remaining)
-	g.t(212,656,785 if g.phase=="plate" else 635,line,19,s.GOLD)
-	g.t(212,697,785 if g.phase=="plate" else 635,hint,17,s.MINT)
+	if not g.burners.arranged or g.seasoning.holding<0:
+		if not g.burners.arranged or not challenge or g.phase!="cook":
+			g.t(212,656,785 if g.phase=="plate" else 635,line,19,s.GOLD)
+		if encore.table_tip!="":hint=encore.table_tip
+		g.t(212,697,785 if g.phase=="plate" else 635,hint,17,s.MINT)
 
 
 const TALENTS=[
@@ -793,7 +934,7 @@ const SHOP=[
 	["食材 · 甜玉米","新增玉米订单，每份 +6元",105,1],
 	["食材 · 青豌豆","新增豌豆订单，每份 +7元",165,2],
 	["扩建 · 招牌灯箱","满配 80 分起，小费 +3.5元",360,4],
-	["双头灶","副灶辅助加热，回温速度 +50%",180,2]
+	["双头灶","回温快 50% · 第 5 天起双锅同炒",180,2]
 ]
 # Slots 0..2 keep their original IDs in older saves. After the first week
 # each purchased tool has a second tier in the same shop position.
@@ -804,17 +945,47 @@ const MASTER=[
 ]
 # Slot 8 follows the original three second-tier IDs in the save and atlas.
 const DOUBLE_BURNER=11
+const TRIPLE_BURNER=12
+const QUAD_BURNER=13
+const STOVES=[
+	["三头灶","第三口锅 · 独立火力和保温",320,3],
+	["四头灶","四锅同炒 · 可同时接四桌",460,4]
+]
+func hobs():
+	if DOUBLE_BURNER not in gear:return 1
+	if TRIPLE_BURNER not in gear:return 2
+	return 4 if QUAD_BURNER in gear else 3
 func offer(slot):
-	if slot==8:return DOUBLE_BURNER
+	if slot==8:
+		if day<5 or hobs()==1:return DOUBLE_BURNER
+		if day<7 or hobs()==2:return TRIPLE_BURNER
+		return QUAD_BURNER
 	if day>=8 and slot in [0,1,2] and slot in gear:return slot+8
 	return slot
 func goods_for(id):
 	if id==DOUBLE_BURNER:return SHOP[8]
+	if id in [TRIPLE_BURNER,QUAD_BURNER]:return STOVES[id-TRIPLE_BURNER]
 	return MASTER[id-8] if id>=8 else SHOP[id]
+# Cumulative XP is the save format. Existing cooks keep all points.
+const FIRST_PROMOTION=24
+const SECOND_PROMOTION=72
+const LEVEL_STEP=60
+func order_xp(match_pct,quality):
+	return roundi(clampf(match_pct*.01,0.,1.)*(3.+clampf(quality,0.,100.)*.07))
 func level():
-	return 1+int(xp/60.)
+	if xp<FIRST_PROMOTION:return 1
+	if xp<SECOND_PROMOTION:return 2
+	return 3+int((xp-SECOND_PROMOTION)/float(LEVEL_STEP))
+func xp_floor(lv):
+	if lv<2:return 0
+	if lv==2:return FIRST_PROMOTION
+	return SECOND_PROMOTION+(lv-3)*LEVEL_STEP
+func level_progress():
+	var lv=level()
+	var base=xp_floor(lv)
+	return "Lv.%d   %d/%d"%[lv,xp-base,xp_floor(lv+1)-base]
 func wallet():
-	return cash()-int(s.book.get_value("v2","spent",0))
+	return cash()-int(s.book.get_value("v2","spent",0))-int(s.book.get_value("lease","paid",0))
 func store():
 	s.book.set_value("v27","history",history.duplicate())
 	s.book.set_value("v2","studied",studied_today)
@@ -878,6 +1049,7 @@ func pick(i):
 	store()
 	persist_close()
 func buy(slot):
+	if insolvent():return
 	if not closed or slot<0 or slot>=SHOP.size():return
 	var i=offer(slot)
 	if i in gear:return
@@ -900,7 +1072,7 @@ func incomes():
 	return [share,tonight-share]
 
 func advance():
-	if not closed:return
+	if not closed or insolvent():return
 	if pending_study() and (not career.managed or not shop_view.preview()):
 		shop_view.show_options()
 		return
@@ -922,7 +1094,7 @@ func shop_rect(i):
 func draw_book():
 	for i in g.chef.BOOK.size():
 		var x=112+531*(i%2)
-		var y=211+54*int(i/2.)
+		var y=196+52*int(i/2.)
 		var known=i in found
 		var seen=known or i in practice
 		var goal=needed(i)
@@ -991,12 +1163,12 @@ func taste(id,b):
 		text="我想要"+g.seasoning.profile(id)[0]+"的，下次试试？"
 		tip=b.why
 	elif b.get("kind",0)>0 and not b.won:
-		text=["","离精品还有一点距离。","这锅还差点功夫。","这锅离霜花还差一点。","离火山的滋味还差一点！"][b.kind]
+		text=["","离精品还有一点距离。","这锅还差点功夫。","这锅面要润些，口感再弹一点。","还差点锅气！"][b.kind]
 		tip=b.why
 	elif b.get("won",false):
-		text=["","这份配得上金筷！","漂亮！星勺归你了。","霜花在舌尖化开了。","这才是火山的滋味！"][b.kind]
+		text=["","这份配得上金筷！","漂亮！星勺归你了。","面条弹牙，一点儿也不干！","这口锅气，香！"][b.kind]
 		mood=1
-		tip="挑战成功 · "+career.BADGE[b.kind]+"徽章"
+		tip="挑战成功 · "+career.LEVEL[b.kind]
 	elif b.pct<100:
 		text="我点的好像不是这份呀。"
 		if b.why.contains("主食不符"):text="我点的是"+("炒面" if order_for(id)[2] else "炒饭")+"呀！"

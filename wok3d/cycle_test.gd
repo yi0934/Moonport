@@ -67,6 +67,8 @@ func verify_shifts():
 	check(l.practice.get(0)==0,"revealed but unqualified")
 	l.learn({"tags":[0],"score":75},100)
 	check(l.practice[0]==1,"first practice")
+	# This research-only replay does not sell food after its first order.
+	s.book.set_value("shop","cash_cents",50000)
 	var studies=[]
 	for d in range(1,11):
 		check(l.day==d and not l.closed,"open "+str(d))

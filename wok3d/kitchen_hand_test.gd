@@ -6,6 +6,7 @@ func _initialize():
 func run():
 	var g=preload("res://main.tscn").instantiate()
 	g.sandbox=true
+	g.review_grip=true
 	root.add_child(g)
 	g.set_process(false)
 	g.set_process_input(false)

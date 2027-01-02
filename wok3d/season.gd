@@ -3,11 +3,11 @@ var g
 func _init(game):g=game
 # Profile: name, salt, soy, target contact windows, technique
 const TYPES=[
- ["家常",.45,.55,18,62,50,90,"翻匀 3 铲"],
+ ["家常",.45,.55,18,62,50,90,"咸淡适中"],
  ["清鲜",.25,.31,38,77,55,92,"≤220°C 焦<6%"],
  ["浓酱",.35,.84,12,52,32,72,"酱油 ≥220°C"],
  ["干香",.54,.44,12,49,42,79,"230°C 高抛两次"],
- ["滑嫩",.33,.42,29,68,51,88,"铲三次不颠"],
+ ["滑嫩",.33,.42,29,68,51,88,"焦化不超 5%"],
  ["葱香",.44,.58,16,55,36,74,"七成撒葱"],
  ["脆口",.38,.49,10,45,33,73,"菜在四成后下"],
  ["双鲜",.3,.51,25,63,46,85,"虾在两成后下"],
@@ -45,6 +45,7 @@ func cancel():
 	holding=-1
 	amount=0.
 func customer():
+	if g.service.line.encore.replay>=0:return g.service.line.encore.replay
 	if g.service.mode=="order":
 		for a in g.service.line.guests:
 			if a.token==marked:return a.id
@@ -52,7 +53,7 @@ func customer():
 func style(id):
 	if demo_style>=0:return demo_style
 	if id<0:return 0
-	if g.service.mode=="order":return g.service.line.requests.get(id,{}).get("style",PREF[id])
+	if g.service.mode=="order" or g.service.line.encore.replay==id:return g.service.line.requests.get(id,{}).get("style",PREF[id])
 	return PREF[id]
 func profile(id):
 	return TYPES[style(id)]
@@ -96,11 +97,11 @@ func problem(id,k):
 	return ""
 func technique(id):
 	match style(id):
-		0:return g.service.strikes>=3
+		0:return true # Seasoning alone decides this profile.
 		1:return g.heat<=220 and g.char_level<6
 		2:return g.sear
 		3:return high>=2
-		4:return g.impacts==0 and g.service.strikes>=3
+		4:return g.char_level<=5.
 		5:return g.service.green
 		6:return maxf(contact.get(3,-1),contact.get(10,-1))>=40
 		7:return contact.get(8,-1)>=20
@@ -171,7 +172,7 @@ func draw():
 				alert=true
 			elif g.progress>=70. and not g.pending(g.ONION):
 				sub="按 C 撒葱花，翻匀收尾"
-			elif (id>=0 or demo_style>=0) and technique(id):sub="口味手法达标 · 看三段" if g.service.line.career.kind(id) else "手法达标 · 留意火候"
+			elif (id>=0 or demo_style>=0) and style(id)!=0 and technique(id):sub="口味手法达标 · 看三段" if g.service.line.career.kind(id) else "手法达标 · 留意火候"
 		g.box(10,389,197,33,"a33923f5" if alert else "261927ed",13)
 		g.t(10,411,197,sub,15,"fff1ce" if alert else "8ceeca")
 	for i in 2:
@@ -196,12 +197,20 @@ func draw():
 		g.box(23+142*(goal-tolerance(id)),y+7,284*tolerance(id),9,"39bd93",3)
 		g.box(23+142*actual,y+4,4,15,"fff4ce",2)
 	if holding>=0:
-		var goal=target(holding)
-		var margin=OIL_MARGIN if holding==10 else tolerance(id)
-		g.box(290,478,320,65,"251726f5",19)
+		var target_pan=g
+		var board=g.burners
+		var multi=board.arranged
+		if multi and board.pouring>=0:target_pan=board.pans[board.pouring]
+		var dose=target_pan.seasoning
+		var goal=dose.target(holding)
+		var margin=OIL_MARGIN if holding==10 else dose.tolerance(dose.customer())
+		var x=364 if multi else 290
+		var y=635 if multi else 478
+		g.box(x,y,320,65,"251726f5",19)
 		var msg="偏少" if amount<goal-margin-.00001 else ("过量" if amount>goal+margin+.00001 else "现在松开")
-		g.t(290,504,320,"%s   %.2f 秒   ·   %s"%[g.pantry.ITEMS[holding],amount,msg],19,"ffe09b")
-		g.box(305,518,288,10,"814251",5)
-		g.box(305+240*(goal-margin),516,480*margin,14,"40c793",5)
-		g.box(305+240*amount,513,5,20,"ffffff",2)
+		var label="整排倒油" if board.batch>=0 else g.pantry.ITEMS[holding]
+		g.t(x,y+26,320,"%s   %.2f 秒   ·   %s"%[label,amount,msg],19,"ffe09b")
+		g.box(x+15,y+40,288,10,"814251",5)
+		g.box(x+15+240*(goal-margin),y+38,480*margin,14,"40c793",5)
+		g.box(x+15+240*amount,y+35,5,20,"ffffff",2)
 

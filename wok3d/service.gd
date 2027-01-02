@@ -6,7 +6,7 @@ const CREAM="fff0cf"
 const SAVE="user://night_market.cfg"
 # First condition is the customer's request. Two optional marks reward mastery.
 const ORDERS=[
-	["街坊阿婆","青菜蛋炒饭",false,[0],["锅铲炒散，不颠锅","盐和酱油都要少","焦化不超过 5%"]],
+	["街坊阿婆","青菜蛋炒饭",false,[0],["焦化不超过 5%","盐和酱油都要少","熟度 92% 至 100%"]],
 	["夜班骑手","腊肠炒饭",false,[4],["32 秒内出餐","焦化不超过 8%","21 秒内出餐"]],
 	["老饕","牛肉炒面",true,[2],["酱油入锅时至少 220°C","锅气达到 65","焦化不超过 6%"]],
 	["巡逻队长","虾仁炒饭",false,[1],["完美颠锅 2 次","连续完美颠锅 3 次","锅气达到 85"]],
@@ -32,7 +32,7 @@ const ORDERS=[
 	["天文台助理", "牛肉虾仁炒饭", false, [2, 1], ["今晚有流星雨呢。", "焦化不超过 8%", "锅气达到 45"]],
 	["快板艺人", "豆芽牛肉炒饭", false, [3, 2], ["台下比台上还热闹！", "焦化不超过 8%", "锅气达到 45"]],
 	["环城邮差", "青菜牛肉炒面", true, [0, 2], ["有封来自月球的信。", "焦化不超过 8%", "锅气达到 45"]],
-	["冰晶旅客", "虾仁豆芽炒面", true, [1, 3], ["这就是地球的烟火呀。", "焦化不超过 8%", "锅气达到 45"]],
+	["远方旅客", "虾仁豆芽炒面", true, [1, 3], ["这就是地球的烟火呀。", "焦化不超过 8%", "锅气达到 45"]],
 	["机械维修师", "三鲜炒饭", false, [0, 1, 2], ["我的机器人也想尝尝。", "焦化不超过 8%", "锅气达到 45"]],
 	["火星留学生", "家常炒面", true, [0, 3, 4], ["终于放假啦！", "焦化不超过 8%", "锅气达到 45"]],
 	["小摊主阿梨", "腊肠虾仁炒饭", false, [4, 1], ["我也收摊了，一起吃吧。", "焦化不超过 8%", "锅气达到 45"]]
@@ -113,7 +113,9 @@ func save():
 		return false
 	return true
 func menu():
+	g.burners.close()
 	mentor.clear()
+	line.career.configure([])
 	mode="free"
 	screen="home"
 	cursor=0
@@ -128,6 +130,7 @@ func board(prepare=false):
 		line.career.prepare()
 	else:line.open()
 func start(kind):
+	g.start_hob()
 	mode=kind
 	screen=""
 	g.noodles=false
@@ -159,7 +162,7 @@ func landed():
 		run+=1
 		longest=maxi(longest,run)
 		if line.career.boost(21):g.aroma+=6.
-		if mode=="order" and run>=2:
+		if (mode=="order" or line.encore.replay>=0) and run>=2:
 			g.aroma+=minf(6.,run*2.)
 			if g.MAIN in g.entered:g.energy+=.6
 		celebrate("完美接锅  × %d"%run)
@@ -180,7 +183,7 @@ func tick(dt):
 func goals():
 	if order>=SPECIAL:return [true,g.chef.evaluate().score>=75,g.aroma>=45. and g.char_level<=8.]
 	match order:
-		0:return [g.impacts==0 and strikes>=2,g.seasoning.problem(0,5)=="" and g.seasoning.problem(0,6)=="",g.char_level<=5.]
+		0:return [g.char_level<=5.,g.seasoning.problem(0,5)=="" and g.seasoning.problem(0,6)=="",g.progress>=92 and g.progress<=100]
 		1:return [g.elapsed<=32.,g.char_level<=8.,g.elapsed<=21.]
 		2:return [g.sear,g.aroma>=65,g.char_level<=6.]
 		3:return [perfect>=2,longest>=3,g.aroma>=85]

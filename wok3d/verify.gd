@@ -16,6 +16,7 @@ func _initialize():
 	g=load("res://main.tscn").instantiate()
 	g.sandbox=not market
 	g.set_process_input(false)
+	g.review_grip=true
 	root.add_child.call_deferred(g)
 func hit(k,on):
 	if pressed.has(k)==on:return

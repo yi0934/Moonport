@@ -29,3 +29,34 @@ static void tubes(V *packet){
   }
  }
 }
+
+// Uncompressed Godot 4 vertex buffer: positions followed by octahedral
+// normals and tangents. Index and color data stay on the GPU. The old
+// build_tubes entry is kept for tools and builds with a different format.
+static uint32_t oct16(V n,bool tangent){
+ float d=fabsf(n.x)+fabsf(n.y)+fabsf(n.z);
+ float u=n.x/d,v=n.y/d;
+ if(n.z<0.f){
+  float a=(1.f-fabsf(v))*(u>=0.f?1.f:-1.f);
+  v=(1.f-fabsf(u))*(v>=0.f?1.f:-1.f);
+  u=a;
+ }
+ u=u*.5f+.5f;v=v*.5f+.5f;
+ if(tangent)v=.5f+.5f*v;
+ uint32_t a=(uint32_t)(u*65535.f),b=(uint32_t)(v*65535.f);
+ return a|(b<<16);
+}
+static void upload_tubes(V *packet){
+ tubes(packet);
+ // Compress in place. Read all 12 bytes of each normal before writing
+ // its 8-byte normal/tangent pair. The tangent matches Godot's fallback.
+ V *normals=packet+N+1+VERTS;
+ unsigned char *dst=reinterpret_cast<unsigned char*>(normals);
+ for(int i=0;i<VERTS;i++){
+  V n=normals[i];
+  V t=unit3(cross3(n,V{-n.z,n.x,-n.y}));
+  if(t.sq()<.01f)t=unit3(cross3(n,V{1,0,0}));
+  uint32_t pair[]={oct16(n,false),oct16(t,true)};
+  __builtin_memcpy(dst+8*i,pair,sizeof(pair));
+ }
+}

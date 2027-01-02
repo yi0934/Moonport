@@ -101,6 +101,7 @@ func add(index:int,part:int):
 	var p=Vector3(d*cos(a),0,d*sin(a))
 	topping.append([p,Vector3.ZERO,Vector3.ZERO,0.,part,0.])
 func tick(g,dt:float):
+	join_transfer()
 	var t:float=g.elapsed_item(g.MAIN)
 	var source:Transform3D=g.food.transform.affine_inverse()*g.vessels[g.MAIN].transform
 	if t<-.42:draw.transform=source.scaled_local(Vector3.ONE*.79)
@@ -379,6 +380,36 @@ var native_buffer=ClassDB.class_exists("WokSoftRods") and ClassDB.class_has_meth
 var grains=PackedVector3Array()
 var debug_counts=Vector3.ZERO
 
+# Solve the grains concurrently with presenting the last complete packet.
+# The worker never touches scene nodes or the live grain array. Join before
+# the next step, serving, replacing the pan, or unloading the extension.
+var transfer_task=-1
+var solved:PackedVector3Array
+func solve_packet(packet):
+	solved=ClassDB.class_call_static("WokSoftRods","mix_food",packet)
+
+func join_transfer():
+	if transfer_task<0:return
+	WorkerThreadPool.wait_for_task_completion(transfer_task)
+	transfer_task=-1
+	grains=solved
+	solved=PackedVector3Array()
+	if grains[6].x==2.:pushed+=int(grains[11].z)
+	else:finish_step()
+
+func dispatch():
+	transfer_task=WorkerThreadPool.add_task(solve_packet.bind(grains),true,"Wok grain integration")
+
+# Quantize vessel transfers to the solver's 120 Hz clock. Fractional time
+# carries over instead of occasionally triggering a full third iteration.
+var transfer_debt=0.
+func transfer_delta(dt):
+	var due=dt+transfer_debt
+	if due<1./120.:return dt
+	var step=roundi(due*120.)/120.
+	transfer_debt=due-step
+	return step
+
 func granular(g,dt,t,source):
 	if data.is_empty():data.resize(16*N) # Headless renderer supplies no GPU buffer.
 	var spoon:Vector3=g.pan.transform.affine_inverse()*g.tool
@@ -398,6 +429,7 @@ func granular(g,dt,t,source):
 		if not poured:
 			if not pouring:fill_bowl(source)
 			frame_for(source,1)
+			grains[0].x=transfer_delta(dt)
 	grains[3].z=float(in_pan)
 	grains[5]=Vector3(float(in_pan),1.+g.mouse_cook.flick if g.mouse_cook.reach>0. else 0.,float(tossing and not launched))
 	launched=tossing
@@ -443,14 +475,22 @@ func granular(g,dt,t,source):
 			grains[a]=g.pan.transform.affine_inverse()*g.wet_eggs[i].position
 			grains[a+CAP]=Vector3.ZERO
 		grains[a+2*CAP]=Vector3(r,.042,r*r/.078)
+	if in_pan and native_buffer:
+		# Vessel transforms remain current even while the next solve is in flight.
+		draw_food(g,dt,in_pan,source)
+		dispatch()
+		return
 	grains=ClassDB.class_call_static("WokSoftRods","mix_food",grains)
+	finish_step()
+	draw_food(g,dt,in_pan,source)
+
+func finish_step():
 	if pouring:
 		if grains[11].x==0:
 			pouring=false
 			poured=true
 			grains[6]=Vector3.ZERO
 	debug_counts=grains[7]
-	draw_food(g,dt,in_pan,source)
 
 func draw_food(g,dt,in_pan,carrier):
 	var plating=g.phase=="plate"
@@ -488,6 +528,9 @@ func draw_food(g,dt,in_pan,carrier):
 		var node=item[0]
 		node.position=info[1]
 		var tilt=.22 if info[1].y<.84 else .86
+		if plating and grains[a+CAP*3].z!=-10.:
+			# A prawn resting high on a heap is no longer airborne.
+			tilt=lerpf(.13,.79,smoothstep(.42,3.8,absf(info[2].y)))
 		node.basis=Basis(Vector3.UP,.48*info[3])*Basis(Vector3.RIGHT,tilt*sin(info[3]))*item[1].basis
 		if info[4]==5:node.scale*=maxf(.01,g.fraction(item[2],j))
 	for i in 2:
@@ -503,8 +546,72 @@ var frozen=false
 var centre=Vector2.ZERO
 var spread=0.
 var pre_plate_mesh=PackedFloat32Array()
+var crossed_lip=PackedByteArray()
+var pending_grains=PackedInt32Array()
+var waiting=0
+var cleared_at=-1.
+
+# Chunky ingredients roll over the curved lip on their outer edge. Turn
+# part of their downward speed inward once, then let the contact solver
+# carry the whole descent. No destination or final pose is imposed.
+func roll_over_lip(aim:float,t:float,dt:float):
+	# Split the stream with the curved back of the spatula. Only inspect
+	# grains still in the wok. No decimation or changes to solver substeps.
+	var cursor=waiting
+	while cursor>0:
+		cursor-=1
+		var id=pending_grains[cursor]
+		var k=HEAD+id
+		if grains[k+3*CAP].z==-10.:continue
+		waiting-=1
+		pending_grains[cursor]=pending_grains[waiting]
+		var speed=grains[k+CAP]
+		var incoming=speed.length()
+		var skew=grains[k].x-aim
+		speed.x-=skew*minf(2.42,incoming*.80)
+		speed.z+=(noise[id]-.5)*1.38
+		grains[k+CAP]=speed.limit_length(incoming)
+	for j in topping.size():
+		var a=HEAD+N+j
+		if crossed_lip[j] or grains[a+2*CAP].x<=0.:continue
+		if grains[a+3*CAP].z==-10.:
+			# The broad blade holds back chunks while grains slide past it.
+			# Ease out the support during the finishing stroke. The solver
+			# still carries each piece over the rim and onto the rice.
+			var part=topping[j][4]
+			var edge=1.68+.19*sin(float(j)*1.72)
+			var backstop=smoothstep(edge-.45,edge-.16,grains[a].z+.26*grains[a].x*grains[a].x)
+			var release=1.61+.15*sin(float(j)*2.74)
+			if (part==5 or part==6) and j%3==0:release-=.57
+			var load=backstop*smoothstep(.36,.80,t)*(1.-smoothstep(release-.15,release,t))
+			if load>0.:
+				var velocity=grains[a+CAP]
+				# Project contact against the spoon in wok space, just as
+				# for the bowl. Its edge frees the sides before the centre.
+				var contact=grains[a]
+				var stop=edge-.26*contact.x*contact.x
+				contact.z-=maxf(0.,contact.z-stop)*load
+				grains[a]=contact
+				velocity.z-=maxf(0.,velocity.z+14.*dt)*load
+				grains[a+CAP]=velocity
+			continue
+		crossed_lip[j]=1
+		var v=grains[a+CAP]
+		if v.y>=0.:continue
+		var offset=grains[a].x-aim
+		var width=grains[a+2*CAP].x
+		var speed=v.length()
+		var roll=clampf(width*4.6,.14,.85)
+		var spin=sin(grains[a+3*CAP].y+float(j)*2.4)
+		v.x-=offset*minf(2.45,speed*.93)*(.86+.41*roll)
+		v.z+=spin*minf(2.55,speed*.85)-1.08*grains[a].z
+		v.y+=minf(5.1,speed)*(1.32+.37*roll+.23*spin)
+		grains[a+CAP]=v.limit_length(speed)
+
 func back_to_wok():
+	join_transfer()
 	served=false
+	cleared_at=-1.
 	if saved.is_empty():return
 	grains=saved
 	saved=PackedVector3Array()
@@ -569,23 +676,35 @@ func dish_step(g,dt):
 	if saved.is_empty():
 		saved=grains.duplicate()
 		pre_plate_mesh=data.duplicate()
+		pending_grains.resize(N)
+		for i in N:pending_grains[i]=i
+		waiting=N
+		crossed_lip.resize(topping.size())
+		crossed_lip.fill(0)
 		previous=Vector3.ZERO
 		pitch_angle=0.
 		grains[2]=g.blade
 		for i in CAP:
 			var a=HEAD+i
 			if grains[a+CAP*2].x>0:grains[a+CAP*3].z=-10.
-	grains[0]=Vector3(dt,-1,0)
+	grains[0]=Vector3(transfer_delta(dt),-1,0)
 	grains[1]=grains[2]
 	grains[2]=g.blade
 	frame_for(g.pan.transform,2)
-	grains=ClassDB.class_call_static("WokSoftRods","mix_food",grains)
-	pushed+=int(grains[11].z)
+	if not native_buffer:
+		grains=ClassDB.class_call_static("WokSoftRods","mix_food",grains)
+		pushed+=int(grains[11].z)
+	roll_over_lip(g.plate_aim,g.clock-g.served_at,grains[0].x)
 	draw_food(g,dt,true,g.pan.transform)
-	if g.clock-g.served_at>2.55 and grains[11].x==0:
+	# Leaving the wok and coming to rest are different events. The last
+	# pieces still need a full flight and contact pass before we bake light.
+	if cleared_at<0. and g.clock-g.served_at>1. and grains[11].x==0:
+		cleared_at=g.clock
+	if cleared_at>=0. and g.clock-cleared_at>.61 and g.clock-g.served_at>2.55:
 		frozen=true
 		shade_plate()
 		mm.buffer=data
+	elif native_buffer:dispatch()
 
 # Contact darkening from the actual top surface, leaving rice tips glossy.
 func shade_plate():

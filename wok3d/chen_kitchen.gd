@@ -124,7 +124,7 @@ func describe():
 	var b=pans[focus]
 	if b.job.is_empty():return "送餐"
 	if action in ADD and b.item>=0:
-		var label=Recipe.Pantry.ITEMS[b.item]
+		var label=Recipe.item_name(b.job,b.item)
 		if b.item in [0,1]:
 			return "%s %s %.2fs"%["Q" if b.item==0 else "E",label,Recipe.Season.TYPES[b.style][b.item+1]]
 		return "下"+label
@@ -145,7 +145,7 @@ func drop(b):
 		b.main=true;b.load=0.;b.heat-=36.
 		b.hits=0
 	else:
-		b.fry=slot in [5,7] or (slot==11 and b.style!=10)
+		b.fry=Recipe.needs_sear(b.job,slot) or (slot==11 and b.style!=10)
 		b.heat-=4. if slot==2 else 10.
 	events.append(["egg",b.slot])
 func begin(i,what,duration):
@@ -172,7 +172,6 @@ func rate(b):
 	points-=absf(b.salt-(47. if b.style==1 else 33.))*.11+absf(b.soy-(69. if b.style==1 else 62.))*.085
 	if b.soy<50 or b.soy>90:points-=8
 	if b.style==1 and b.heat>220.:points-=10
-	if b.style==4 and b.gold>0:points-=10
 	if b.job.get("trial",-1)==0 and (b.soy<55 or b.soy>68 or b.p<94 or b.p>98):points-=9
 	return clampi(roundi(points),0,100)
 func tick(dt):

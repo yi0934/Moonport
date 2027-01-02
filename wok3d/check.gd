@@ -4,6 +4,7 @@ func _initialize():
 func run():
 	var g=load("res://main.tscn").instantiate()
 	g.sandbox=true
+	g.review_grip=true
 	root.add_child(g)
 	g.set_process(false)
 	for hand in g.hands:

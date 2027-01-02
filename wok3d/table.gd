@@ -1,6 +1,9 @@
 extends RefCounted
+const Atelier=preload("res://atelier.gd")
 var table
 var place
+var china
+var supper=preload("res://supper_light.gd").new()
 func shade(path):
 	var m=ShaderMaterial.new()
 	m.shader=load("res://"+path+".gdshader")
@@ -16,9 +19,9 @@ func block(g,parent,p,sz,tint):
 	return g.piece(parent,m,p,tint)
 func _init(g,dish):
 	if DisplayServer.get_name()=="headless":return
-	for i in 2:
-		flesh(g.arms[i].fore)
-	dish.set_surface_override_material(0,shade("porcelain"))
+	for arm in g.arms:flesh(arm.fore)
+	china=shade("porcelain")
+	dish.set_surface_override_material(0,china)
 	var mesh=PlaneMesh.new()
 	mesh.size=Vector2(180,180)
 	table=g.mesh_at(mesh,g)
@@ -47,7 +50,7 @@ func _init(g,dish):
 		ring.inner_radius=2.36+.075*j
 		ring.outer_radius=ring.inner_radius+.025
 		var halo=g.piece(place,ring,Vector3(0,.061,0),"50ffde" if not j else "ffb754")
-		halo.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		Atelier.paint_node(halo,Atelier.BRASS)
 	var cloth=Node3D.new()
 	place.add_child(cloth)
 	cloth.position=Vector3(2.96,.02,.45)
@@ -63,15 +66,16 @@ func _init(g,dish):
 			g.disc(cloth,Vector3(x,.116,z),.055,.041,"ffba55").rotation.x=PI/2.
 	block(g,cloth,Vector3(0,.061,-.99),Vector3(.76,.077,.162),"ffefd4")
 	var cup=Vector3(-2.95,0,-1.24)
-	g.disc(place,cup+Vector3.UP*.06,.85,.10,"173a45")
-	g.disc(place,cup+Vector3.UP*.33,.38,.54,"fdf1d8",.61)
-	g.disc(place,cup+Vector3.UP*.605,.545,.02,"522311")
-	g.disc(place,cup+Vector3.UP*.565,.607,.032,"124c62")
+	Atelier.paint_node(g.disc(place,cup+Vector3.UP*.06,.85,.10,"173a45"))
+	Atelier.paint_node(g.disc(place,cup+Vector3.UP*.094,.86,.019,"f2b655"),Atelier.BRASS)
+	Atelier.paint_node(g.disc(place,cup+Vector3.UP*.33,.38,.54,"175562",.61),Atelier.PORCELAIN,3.2)
+	Atelier.paint_node(g.disc(place,cup+Vector3.UP*.605,.545,.02,"642307"))
+	Atelier.paint_node(g.disc(place,cup+Vector3.UP*.565,.607,.032,"f7b343"),Atelier.BRASS)
 	for j in 8:
 		var sheet=QuadMesh.new()
-		sheet.size=Vector2(.89,1.32+.33*sin(j*4.))
+		sheet.size=Vector2(.72,1.49+.29*sin(j*4.))
 		var mist=g.mesh_at(sheet,place)
-		mist.position=Vector3(-1.26+j*.36,1.19,-.23+.25*cos(j*2.))
+		mist.position=Vector3(-1.13+j*.32,1.18,-.32+.26*cos(j*2.))
 		mist.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var vapor=shade("mist")
 		vapor.set_shader_parameter("shift",j*2.84)

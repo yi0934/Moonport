@@ -93,6 +93,7 @@ func verify_shifts():
 	l.tick(16.1)
 	check(l.closed and l.served==0,"strict grace cap")
 	start_day(8)
+	s.book.set_value("shop","cash_cents",18000) # cover the ninth-night rent
 	l.end_shift()
 	check(not c.relaxed,"standard by default")
 	l.shop_view.open_prop(0)

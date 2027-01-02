@@ -10,12 +10,13 @@ struct GrainStep {
  short heads[64*64*64],next[CAP];
  int occupied[RICE];
  struct Pair{short a,b;};
- Pair pairs[CAP*12];
+ Pair pairs[CAP*12+1]; // Last slot absorbs rejected candidates when full.
  int count,active,broken,mixed,carried;
  bool plating;
  GrainStep *second;
  static float limit(float x,float lo,float hi){return x<lo?lo:x>hi?hi:x;}
  static float rand01(int i){unsigned a=i*2654435761u;return ((a^(a>>13))&65535)/65535.f;}
+ static int bin(float v){int q=int(v);return q-int(v<float(q));}
  static int cell(int i,int j,int k){return (i&63)+64*(j&63)+4096*(k&63);}
  // Within a vessel all grains share a coordinate system and cell width.
  // Visit each occupied bin and its forward half-neighbourhood just once.
@@ -28,14 +29,15 @@ struct GrainStep {
    for(int i=0;i<RICE;i++){
     if(mat[i].x<=0 || (transferMode && (rot[i].z==-10)!=bool(group)))continue;
     V c=x[i]*scale;
-    int key=cell(int(floorf(c.x)),int(floorf(c.y)),int(floorf(c.z)));
+    int key=cell(bin(c.x),bin(c.y),bin(c.z));
     if(!heads[key])occupied[used++]=key;
     next[i]=heads[key];heads[key]=short(i+1);
    }
    auto candidate=[&](int i,int j){
     float r=mat[i].x+mat[j].x+.016f;
-    if((x[i]-x[j]).sq()<=r*r && count<CAP*12)
-     pairs[count++]={short(i),short(j)};
+    // Stable compaction without a hard-to-predict branch in dense cells.
+    pairs[count]={short(i),short(j)};
+    count+=int(((x[i]-x[j]).sq()<=r*r) & (count<CAP*12));
    };
    for(int u=0;u<used;u++){
     int key=occupied[u],a=key&63,b=(key>>6)&63,d=key>>12;

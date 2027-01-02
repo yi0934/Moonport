@@ -104,7 +104,7 @@ func pick_guest():
 	for side in [5,6]:
 		if side in dish[3]:delayed.append([side+7,12])
 	for side in [1,0,3]:
-		if side in dish[3]:delayed.append([side+3,20 if side==1 and style==7 else (4 if side==1 else (40 if style==6 else 24))])
+		if side in dish[3]:delayed.append([side+3,20 if side==1 and style==7 else (4 if trial>=6 or side==1 else (40 if style==6 else 24))])
 	key(KEY_A)
 	if trial in [4,7] or (trial!=6 and (style in [2,3,5,8] or aim in [2,3])):mouse(Vector2(440,411),MOUSE_BUTTON_WHEEL_UP)
 	first=false
@@ -168,7 +168,7 @@ func run_input():
 			var best=-1
 			var seat=-1
 			for a in line.guests:
-				if a.time<a.walk+.27:continue
+				if a.time<a.walk+.27 or (vip and a.id!=aim):continue
 				var pay=line.bill(a.id).pay
 				if pay>best:
 					best=pay
@@ -201,8 +201,8 @@ func run_input():
 			1:heat=2 if 6 in g.entered else 3
 			4:heat=0 if 5 in g.entered else 3
 			5:heat=1 if not 5 in g.entered else (3 if not 6 in g.entered else 0)
-			6:heat=1 if not 5 in g.entered else 4
-			7:heat=3 if not 5 in g.entered else (1 if not 6 in g.entered else 4)
+			6:heat=1 if not 5 in g.entered else 3
+			7:heat=3 if not 5 in g.entered else (1 if not 6 in g.entered else 3)
 		if heat!=g.burner:mouse(center,MOUSE_BUTTON_WHEEL_UP if heat>g.burner else MOUSE_BUTTON_WHEEL_DOWN)
 	if pour>=0 and g.seasoning.holding!=pour:pour=-1
 	if pour>=0:
@@ -219,7 +219,7 @@ func run_input():
 			requests=[delayed.pop_front()[0]]
 			drag_t=0
 		elif not g.pending(g.SALT) and g.progress>=([24,14,28,18,32,39,17,11][trial] if trial>=0 else p[3]+3):pour=0
-		elif not g.pending(g.SOY) and g.progress>=([48,35,46,37,61,51,35,42][trial] if trial>=0 else p[5]+1):pour=1
+		elif not g.pending(g.SOY) and g.progress>=([48,35,46,37,61,51,33,42][trial] if trial>=0 else p[5]+1):pour=1
 		elif not g.pending(g.ONION) and g.progress>=70:
 			requests=[2]
 			drag_t=0

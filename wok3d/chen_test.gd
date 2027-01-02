@@ -6,6 +6,7 @@ func shift(d,expanded=false):
 	s.book.clear()
 	s.waves.clear()
 	s.book.set_value("shop","day",d)
+	if d==3:s.book.set_value("shop","cash_cents",9000) # prior savings on a single test night
 	if expanded:s.book.set_value("v2","gear",[4])
 	s.mentor.enabled=true
 	s.board(true)
@@ -114,6 +115,7 @@ func test_shift():
 	check(m.taken(me),"confirm handover")
 	step(2100)
 	check(not m.lookup(token) and m.orders>=2 and l.cash()==money+m.net and l.xp==xp and not l.served,"teacher paid exactly once without XP")
+	check(m.net>=1100*m.orders,"mentor receives full price for his high quality plates")
 	m=shift(2)
 	press(KEY_SPACE)
 	step(900)
@@ -148,8 +150,11 @@ func test_shift():
 	m=shift(4)
 	press(KEY_2)
 	check(not m.running and not m.watching(),"solo option")
+	step(298)
+	mouse(Vector2(622,47),true)
+	check(not m.split_shift() and l.focus==1 and g.seasoning.customer()==l.guest_at(1).id,"day four solo free choice")
 	m=shift(5)
-	check(not m.running and not m.watching(),"return to normal shifts")
+	check(not m.running and not m.watching() and not m.split_shift(),"return to normal shifts")
 func test_retry():
 	var m=shift(1)
 	press(KEY_SPACE)
@@ -187,12 +192,12 @@ func test_retry():
 	m.fast_close()
 	check(m.plates.has(1) and m.plates[1].soy<.4,"light seasoning applied")
 func test_window():
-	for d in [1,2,3]:
+	for d in [1,2,3,4]:
 		var m=shift(d,true)
 		while m.watching():press(KEY_SPACE)
 		step(390)
 		var mine=l.guest_at(3)
-		check(l.seats==4 and mine.id==6 and l.focus==3,"four seats, first arrival on right")
+		check(l.seats==4 and (d==4 or mine.id==6) and l.focus==3 and m.split_shift(),"four seats, first arrival on right")
 		mouse(Vector2(255,51),true)
 		if m.watching():press(KEY_ESCAPE)
 		check(g.seasoning.customer()==mine.id and m.ticket==mine.token,"click on reserved seat cannot retarget")
@@ -224,6 +229,7 @@ func test_window():
 		check(next!=null and next.token!=mine.token and m.ticket==next.token and g.seasoning.customer()==next.id,"replacement reserved")
 		if d==2:check(next.id==11 and m.taken(l.guest_at(2)),"pair respects expansion")
 		if d==3:check(next.id==17 and m.vip_state=="mine","principal respects expansion")
+		if d==4:check(c.kind(next.id)==2 and not m.taken(next),"fourth-night challenge at the window")
 		next.left=.001
 		step(245)
 		var third=l.guest_at(3)
@@ -231,6 +237,11 @@ func test_window():
 		check(l.lost==1 and m.ai.pans.all(func(p):return p.job.is_empty() or p.job.token!=third.token),"no stolen jobs")
 	var m=shift(4)
 	press(KEY_1)
-	step(298)
-	mouse(Vector2(622,47),true)
-	check(not m.split_shift() and l.focus==1 and g.seasoning.customer()==l.guest_at(1).id,"day four free choice")
+	step(1100)
+	var mine=l.guest_at(2)
+	check(m.split_shift() and l.focus==2 and g.seasoning.customer()==mine.id and not m.taken(mine),"day four partnership keeps window")
+	check(m.taken(l.guest_at(0)),"left guest stays with Chen on day four")
+	press(KEY_R)
+	m.due=0.
+	step(240)
+	check(m.ticket==mine.token and not m.taken(mine),"fourth day reset cannot expose ticket")
